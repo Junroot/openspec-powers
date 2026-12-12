@@ -71,16 +71,17 @@ B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야
 하나의 GitHub 저장소에 두 가지를 담는다.
 
 - **Claude Code 플러그인:** 스킬, 서브에이전트 지시서(프롬프트 파일), 훅, 검증 스크립트.
-- **OpenSpec preset:** 스키마(산출물 구성과 템플릿), `context`/`rules`/`operations` 기본값, lifecycle actions. 사용자는 `openspec preset add <preset> <이 저장소>` 로 프로젝트에 연결한다.
+- **OpenSpec 스키마:** 산출물 구성과 템플릿. 설정 스킬이 사용자 프로젝트의 `openspec/schemas/` 에 복사하고, 사용자는 이를 커밋한다(프로젝트 로컬 스키마). 저장소는 OpenSpec preset 형식(`presets/`, `schemas/`)도 갖춰 두어, 팀 전체 기본으로 쓰고 싶은 팀은 `openspec preset add` 로 연결할 수 있게 한다(선택).
+  - 구현 계획 단계에서 확인한 사실: OpenSpec 2.4 에서 preset 을 연결하면 그 프로젝트의 **모든 새 change 가 preset 스키마를 기본으로** 쓴다. 그래서 기본 설치 방식은 preset 연결이 아니라 프로젝트 로컬 스키마 복사 + change 단위 `--schema` 지정이다(6.2 의 결정을 지키기 위함).
 
-사용자 설치물: OpenSpec CLI + 이 플러그인. 플러그인의 설정 스킬이 preset 연결과 점검(OpenSpec 버전, 서브에이전트 가능 여부, Superpowers 공존 상태)을 안내한다.
+사용자 설치물: OpenSpec CLI + 이 플러그인. 플러그인의 설정 스킬이 스키마 설치와 점검(OpenSpec 버전, 서브에이전트 가능 여부, Superpowers 공존 상태)을 안내한다.
 
 ### 6.2 OpenSpec 기본 스킬과의 관계
 
 - 사용자가 부르는 진입점은 이 플러그인의 스킬 하나다. 경로(전체/가벼운)를 고르고 단계를 순서대로 진행한다.
 - OpenSpec 기본 스킬 중 **archive, sync, bulk-archive, explore 는 그대로 쓴다.** propose, apply, verify 의 역할은 이 플러그인 스킬이 대신한다. OpenSpec 기본 스킬도 같은 스키마로 동작은 하지만, 그 경우 이 플러그인의 게이트와 장치는 빠진다는 점을 문서에 밝힌다.
 - 모든 산출물 읽기·쓰기 위치와 진행 상태는 OpenSpec CLI(`status --json`, `instructions --json`, `validate`)로 얻는다. 경로를 추측하지 않는다.
-- **preset 은 프로젝트 기본 스키마로 걸지 않는다.** 진입 스킬이 change 를 만들 때마다 이 플러그인의 스키마를 지정한다(change 단위 스키마). 프로젝트 기본은 `spec-driven` 그대로라서, 플러그인이 없는 팀원이 같은 저장소에서 OpenSpec 기본 스킬로 change 를 만들어도 이 플러그인의 게이트에 막히지 않는다. 플러그인으로 만든 change 를 플러그인 없는 팀원이 이어받으면 게이트에서 멈추며, 그 경우의 안내를 README 에 둔다. 평가의 기준선 갈래가 순수한 "OpenSpec 단독"이 되는 효과도 있다.
+- **이 플러그인의 스키마를 프로젝트 기본 스키마로 걸지 않는다.** 진입 스킬이 change 를 만들 때마다 `--schema` 로 지정한다(change 단위 스키마). 프로젝트 기본은 `spec-driven` 그대로라서, 플러그인이 없는 팀원이 같은 저장소에서 OpenSpec 기본 스킬로 change 를 만들어도 이 플러그인의 게이트에 막히지 않는다. 플러그인으로 만든 change 를 플러그인 없는 팀원이 이어받으면 게이트에서 멈추며, 그 경우의 안내를 README 에 둔다. 평가의 기준선 갈래가 순수한 "OpenSpec 단독"이 되는 효과도 있다.
 
 ### 6.3 두 경로
 
@@ -120,7 +121,7 @@ B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야
 
 진입점 탐색은 Java 와 Kotlin 소스를 모두 대상으로 한다(Spring 어노테이션, 메시지 리스너, 스케줄러 등은 두 언어에서 같은 형태로 나타난다).
 
-도메인마다 다른 전파 경로(예: Kafka, 검색 색인 재색인)는 프로젝트가 preset 의 `context`/`rules` 나 별도 설정 파일로 추가한다. 플러그인에 특정 회사 도메인 규칙을 박지 않는다.
+도메인마다 다른 전파 경로(예: Kafka, 검색 색인 재색인)는 프로젝트가 `openspec/config.yaml` 의 `context`/`rules` 나 별도 설정 파일로 추가한다. 플러그인에 특정 회사 도메인 규칙을 박지 않는다.
 
 **재사용 지도와 플랫폼 기준선 (G3).**
 - 재사용 지도: 다시 쓸 기존 유틸, 패턴, 비슷한 기존 구현을 design.md 에 적는다. task 로 넘어간다.
@@ -230,7 +231,7 @@ Superpowers 를 함께 설치한 사용자는 세션 시작 훅 때문에 Superp
 - OpenSpec 기본 스킬 중 archive·sync·bulk-archive·explore 는 재사용하고, propose·apply·verify 역할은 이 플러그인이 맡는다.
 - worktree 사용은 v1 에서 선택 사항.
 - `openspec-design-reader`, `doc-diagram` 은 v1 범위 밖.
-- preset 은 프로젝트 기본으로 걸지 않고 change 단위로 지정한다(6.2).
+- 스키마는 프로젝트 로컬로 설치하고 change 단위로 지정한다. preset 연결은 팀 기본으로 쓰려는 경우의 선택지로만 둔다(6.1, 6.2).
 - 설계 승인에 design.md·specs 해시를 넣어, 승인 뒤 설계가 바뀌면 승인을 낡은 것으로 본다(6.4).
 - tasks 는 별도 적대적 리뷰 없이, 사전 충돌 점검에서 결정 충실도만 확인한다(6.5).
 - 리팩터 단계는 change 가 만든 코드 안에서만 바로 고치고, 기존 코드 변경은 제안 후 승인 시에만 반영한다(6.5).
