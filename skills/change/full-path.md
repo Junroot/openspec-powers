@@ -6,8 +6,10 @@ is `openspec/changes/<name>`. `<plugin root>` and the helper are found as `SKILL
 ## 1. Interview
 
 Read before you ask: the request, the specs in `openspec/specs/` (`openspec list --specs`), and the
-code the request points at. Then ask only what the request, the specs and the code do not answer,
-one question at a time, and wait for each answer.
+code the request points at. Find that code by searching its content
+(`grep -rln '<type, table or path>' src`) and read the files the hits name; a listing of every
+file in a large project fills the context and does not show who uses what. Then ask only what the
+request, the specs and the code do not answer, one question at a time, and wait for each answer.
 
 If the request says no answers will come, skip the questions: choose the most reasonable option for
 each and keep a list; each one becomes a decision in step 3.
@@ -56,8 +58,9 @@ Every choice you made for an unanswered question is a decision (`### D<n>`) with
 
 ## 4. Check the format
 
-Run `python3 "<plugin root>/scripts/osp_cli.py" check-design <change dir>` and fix every problem
-it reports. Repeat until it passes.
+Write design.md and run `python3 "<plugin root>/scripts/osp_cli.py" check-design <change dir>` in
+the same Bash command. Fix every problem it reports and run it again until it passes. Make fixes
+with the Edit tool or a short script: `sed -i` takes different arguments on macOS and Linux.
 
 ## 5. Check for missing information
 
@@ -65,7 +68,9 @@ Dispatch a fresh subagent with the Agent tool on model `sonnet`. Give it the tex
 `builder-check.md` (in this skill's directory) and the path `<change dir>`. It reads only the
 change's documents and lists the places a builder would have to guess.
 
-Sort each item it returns:
+Sort each item it returns, then apply all of them in one round of edits to the sections they
+name. You wrote these documents, so they are already in your context; edit them without reading
+them again.
 - **Answered already** by the documents or the code: write the answer into the document where the
   builder looked for it.
 - **Minor**, a choice a sensible builder could make without changing the outcome: make it and
@@ -80,5 +85,10 @@ Run `openspec instructions tasks --change <name>` for the file's place and forma
 authoring guide: Global Constraints first, then numbered groups, each task ending with its
 `(implements: ...)` annotation and `pins:` for the Review Focus items its test covers.
 
-Run `python3 "<plugin root>/scripts/osp_cli.py" check-tasks <change dir>` and fix every problem it
-reports. Repeat until it passes. Then report as `SKILL.md` says.
+Before writing, list every decision id (`D1`...) and every Review Focus id (`RF1`...) in design.md,
+including any the builder check added. Give each decision at least one task with it in
+`implements:`, and each RF id at least one task with it in `pins:`.
+
+Write tasks.md and run `python3 "<plugin root>/scripts/osp_cli.py" check-tasks <change dir>` in the
+same Bash command. Fix every problem it reports and run it again until it passes. Then report as
+`SKILL.md` says.
