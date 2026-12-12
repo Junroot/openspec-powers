@@ -35,10 +35,47 @@ class TraceInfo:
     models: List[str] = field(default_factory=list)
     plugins: Set[str] = field(default_factory=set)
     has_init: bool = False
+    repo_access: List[str] = field(default_factory=list)
 
 
-def parse_trace(path: Path) -> TraceInfo:
+_MARKERS = ("answer-key", "hidden-tests", "solution.patch", "evaluation/cases")
+_STAGED_PLUGIN = "evaluation/out/openspec-powers/"
+_PATH_TOOLS = ("Grep", "Glob", "LS")
+_MAX_REPO_ACCESS = 20
+
+
+def _norm(text: str) -> str:
+    """Fold the macOS /private/tmp and /private/var forms into /tmp and /var."""
+    return re.sub(r"/private(?=/(?:tmp|var)(?:/|$|\W))", "", text)
+
+
+def _flags(tool: str, tool_input, repo: Optional[str], sandbox: Optional[str]) -> List[str]:
+    """Short, path-free flag strings for one tool call."""
+    flags = []  # type: List[str]
+    text = _norm(json.dumps(tool_input))
+    if repo:
+        pattern = r"(?<![\w.\-/])" + re.escape(_norm(repo).rstrip("/")) + r"(?:/([^\s\"'\\;|&<>()]*))?(?![\w.\-])"
+        for match in re.finditer(pattern, text):
+            rest = match.group(1) or ""
+            if not rest.startswith(_STAGED_PLUGIN):
+                flags.append("%s %s" % (tool, rest or "."))
+    for marker in _MARKERS:
+        if marker in text:
+            flags.append("%s marker %s" % (tool, marker))
+    if tool in _PATH_TOOLS and sandbox and isinstance(tool_input, dict):
+        given = tool_input.get("path")
+        if isinstance(given, str) and given.startswith("/"):
+            root = _norm(sandbox).rstrip("/")
+            norm = _norm(given).rstrip("/")
+            if norm != root and not norm.startswith(root + "/"):
+                flags.append("%s path outside sandbox" % tool)
+    return flags
+
+
+def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path] = None) -> TraceInfo:
     info = TraceInfo()
+    repo_s = str(repo) if repo else None
+    sandbox_s = str(sandbox) if sandbox else None
     usage = None
     try:
         lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
@@ -58,6 +95,13 @@ def parse_trace(path: Path) -> TraceInfo:
                     info.plugins.add(command.split(":", 1)[0])
         if event.get("type") == "result" and isinstance(event.get("modelUsage"), dict):
             usage = event["modelUsage"]
+        message = event.get("message")
+        if event.get("type") == "assistant" and isinstance(message, dict) and isinstance(message.get("content"), list):
+            for item in message["content"]:
+                if isinstance(item, dict) and item.get("type") == "tool_use":
+                    for flag in _flags(str(item.get("name") or "?"), item.get("input"), repo_s, sandbox_s):
+                        if flag not in info.repo_access and len(info.repo_access) < _MAX_REPO_ACCESS:
+                            info.repo_access.append(flag)
     if usage is not None:
         info.models = sorted(usage)
         info.tokens = sum(int(entry.get(k) or 0) for entry in usage.values() if isinstance(entry, dict) for k in _TOKEN_KEYS)
@@ -175,7 +219,7 @@ def _record(arm, name, index, entry, graders, error, info, rel, graded, spec) ->
         "arm": arm, "case": name, "index": index, "score": entry.get("score"), "graders": graders,
         "error": error, "cost_usd": entry.get("costUsd"), "duration_s": entry.get("durationSeconds"),
         "turns": entry.get("turns"), "tokens": info.tokens, "models": info.models, "workspace": rel,
-        "grade": graded,
+        "grade": graded, "repo_access": list(info.repo_access),
         "caught": info.tokens is not None and graded is not None and caught(spec, graders, graded),
     }
 
@@ -247,7 +291,7 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
             try:
                 _make_writable(root)
                 _make_writable(root / "sealed")
-                info = parse_trace(Path(trace))
+                info = parse_trace(Path(trace), repo, root)
                 if not info.has_init:
                     records.append(_record(arm, name, index, entry, graders,
                                            _scrub(entry.get("error")) or "trace has no init event", TraceInfo(), None, None, spec))

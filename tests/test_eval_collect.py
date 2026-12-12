@@ -92,6 +92,54 @@ class TraceTest(unittest.TestCase):
                 collect.check_arm(arm, plugins)
 
 
+class RepoAccessTest(unittest.TestCase):
+    FAKE_REPO = "/repo/x"
+    FAKE_KEPT = "/private/tmp/e-abc"
+
+    def trace(self, *calls):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        lines = [json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t%d" % i, "name": name, "input": inp}]}}) for i, (name, inp) in enumerate(calls)]
+        path = tmp / "trace.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return collect.parse_trace(path, Path(self.FAKE_REPO), Path(self.FAKE_KEPT)).repo_access
+
+    def test_trace_flags_repo_read(self):
+        got = self.trace(("Read", {"file_path": self.FAKE_REPO + "/evaluation/answer-key.md"}))
+        self.assertIn("Read evaluation/answer-key.md", got)
+
+    def test_trace_allows_staged_plugin(self):
+        got = self.trace(("Read", {"file_path": self.FAKE_REPO + "/evaluation/out/openspec-powers/skills/x/SKILL.md"}))
+        self.assertEqual(got, [])
+
+    def test_trace_flags_marker(self):
+        got = self.trace(("Bash", {"command": "cat ../../hidden-tests/foo"}))
+        self.assertEqual(got, ["Bash marker hidden-tests"])
+
+    def test_trace_flags_grep_outside_sandbox(self):
+        self.assertEqual(self.trace(("Grep", {"pattern": "x", "path": "/Users"})), ["Grep path outside sandbox"])
+        self.assertEqual(self.trace(("Grep", {"pattern": "x", "path": "/tmp/e-abc/work/src"})), [])
+
+    def test_trace_flags_no_absolute_paths(self):
+        got = self.trace(
+            ("Read", {"file_path": self.FAKE_REPO + "/evaluation/hidden-tests/a/solution.patch"}),
+            ("Grep", {"pattern": "x", "path": "/Users/someone/proj"}),
+            ("Glob", {"pattern": "*", "path": "/private/tmp/other"}),
+            ("Bash", {"command": "cat /tmp/e-zzz/answer-key.md"}))
+        self.assertTrue(got)
+        for flag in got:
+            for bad in ("/Users/", "/tmp/", "/private/"):
+                self.assertNotIn(bad, flag)
+
+    def test_trace_dedupes_and_caps(self):
+        calls = [("Read", {"file_path": "%s/evaluation/f%d.md" % (self.FAKE_REPO, i % 30)}) for i in range(60)]
+        got = self.trace(*calls)
+        self.assertEqual(len(got), 20)
+        self.assertEqual(len(set(got)), 20)
+        self.assertEqual(got[0], "Read evaluation/f0.md")
+
+
 class CollectTest(CollectBase):
     def test_collect_reads_runs_and_tokens(self):
         r0, r1 = self.make_run("trace-baseline.jsonl"), self.make_run("trace-baseline.jsonl")
@@ -109,13 +157,14 @@ class CollectTest(CollectBase):
         self.assertEqual([r["index"] for r in records], [0, 1])
         first = records[0]
         for key in ("arm", "case", "index", "score", "graders", "error", "cost_usd", "duration_s", "turns",
-                    "tokens", "models", "workspace", "caught"):
+                    "tokens", "models", "workspace", "caught", "repo_access"):
             self.assertIn(key, first)
         self.assertEqual((first["arm"], first["case"], first["tokens"], first["turns"], first["cost_usd"]),
                          ("baseline", "e4-design", 1365, 3, 0.05))
         self.assertEqual(first["graders"], {"no-spec-delta": True, "proposal-written": True, "no-full-path-sections": True})
         self.assertEqual(first["models"], ["claude-haiku-4-5", "claude-sonnet-5-5"])
         self.assertTrue(first["caught"])
+        self.assertEqual(first["repo_access"], [])
         self.assertFalse(records[1]["caught"])
         self.assertTrue(all(p.name == "cwd" and p.parts[-3:-1] == ("sealed", "home") for p in seen))
         art = self.artifacts / "e4-design" / "0"
@@ -396,12 +445,15 @@ class RunSuiteTest(unittest.TestCase):
 
         args = runner.argparse.Namespace(arm="plugin", max_cost_usd=2.0, runs=3, model="haiku", judge_model="sonnet",
                                          concurrency=2, case=None, smoke=False, jdk=None, tool_dir=str(tool_dir))
-        msgs = []
+        msgs, warnings = [], []
+        records.append({"arm": "plugin", "case": "e1-design", "index": 1, "caught": False, "repo_access": ["Read evaluation/answer-key.md", "Grep path outside sandbox"]})
         code = runner.run_suite(
-            args, run=fake_run, out=msgs.append, collect_fn=fake_collect, out_dir=out_dir,
+            args, run=fake_run, out=msgs.append, warn=warnings.append, collect_fn=fake_collect, out_dir=out_dir,
             now=datetime(2026, 12, 12, 3, 4, 5, tzinfo=timezone.utc),
             build_plugin=lambda dest: "2.4.0", make_suite=lambda arm, o, repo, t, smoke=False: o / ("suite-" + arm))
         self.assertEqual(code, 0)
+        self.assertEqual(warnings, ["WARNING: e1-design run 1 touched the repo outside its sandbox: "
+                                    "Read evaluation/answer-key.md; Grep path outside sandbox"])
         cmd, kw = calls[0]
         self.assertTrue(kw["env"]["PATH"].startswith(str(tool_dir / "jdk" / "bin") + os.pathsep))
         self.assertEqual(kw["env"]["JAVA_HOME"], str(tool_dir / "jdk"))

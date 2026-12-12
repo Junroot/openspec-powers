@@ -164,7 +164,8 @@ def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, m
 
 
 def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None, out_dir=None,
-              build_plugin=build_openspec_plugin, make_suite=build_suite) -> int:
+              build_plugin=build_openspec_plugin, make_suite=build_suite, warn=None) -> int:
+    warn = warn or (lambda line: print(line, file=sys.stderr))
     if not (args.max_cost_usd and args.max_cost_usd > 0):
         out("run: refusing to start without --max-cost-usd > 0")
         return 2
@@ -191,6 +192,9 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
         out("run: %s; refusing to collect (kept sandboxes are left in place)" % exc)
         return 1
     records = collect_fn(aggregate, args.arm, REPO, tool_dir, run_dir / "artifacts")
+    for r in records:
+        if r.get("repo_access"):
+            warn("WARNING: %s run %s touched the repo outside its sandbox: %s" % (r.get("case"), r.get("index"), "; ".join(r["repo_access"])))
     (run_dir / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
     meta = {
         "arm": args.arm, "model": args.model, "judge_model": args.judge_model, "runs": args.runs,
