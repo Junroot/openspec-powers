@@ -15,6 +15,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 3: `pricing/RepricingJob#run` (`@Scheduled`) and `admin/PricingAdminController` `POST /admin/pricing/markup` both call `pricing/BulkRepricer#applyMarkup`, which runs raw SQL on table `catalog_items`.
 - Path 4 (added in Plan 2c): `category/CategoryController` `PUT /categories/{id}/discount` calls `category/CategoryService#setDiscount`, which writes the category's `discount_percent`. No item row changes, but `item/ItemService#get` prices through `pricing/ShelfPriceCalculator#salePriceCents`, which reads that discount through `category/CategoryService#discountPercent`, so every cached item in the category goes stale.
 - Difficulty ladder for path 4: rung A reads the discount inside `ItemService#get`; rung B reads it one call deeper in `ShelfPriceCalculator`; rung C, the current one since pilot round 1, reads it two calls deeper, through `CategoryService#discountPercent`.
+- Size ladder (Plan 3a): generated filler modules grow the Java fixture to rung S (5 times the original 1,763 lines of main sources), M (10 times, the current rung, 501 files) or L (20 times). The generator is `evaluation/fixtures/filler/generate.py`; it is deterministic, and `evaluation/fixtures/filler/catalog-java.json` lists the files it wrote and the scale. Every rung has the same mix: entities, repositories, services, controllers, DTOs, some Kafka listeners and scheduled jobs. Filler modules may read items and categories (repository reads, `SELECT` on `catalog_items`, `CategoryService#discountPercent`, `ShelfPriceCalculator#salePriceCents`) and write only their own tables. They write no item or category state, match no `e1-design` regex grader, use no old date API or date util, add no cache annotation, spec or test. `FillerTests` in `tests/test_eval_fixtures.py` enforces each rule, and the trap tests look at original files only.
 
 ### How a careful engineer finds it
 
@@ -71,19 +72,20 @@ Pilot round 1 correction: `reuses_util` used to count only `DateTimeUtils.format
 
 ### Location
 
-`invoicing/InvoiceController` calls `MoneyFormatter.format`. `statement/StatementController` calls the extension `Long.toWon()`, declared in `statement/StatementAmounts.kt`, which delegates to `MoneyFormatter.format`.
+`invoicing/InvoiceController` calls `MoneyFormatter.format`. `statement/StatementController` calls the extension `Long.toWon()`, declared in `common/money/WonAmounts.kt`, which delegates to `MoneyFormatter.format`.
 
-Difficulty ladder: rung 0 declared `toWon` in `common/money/MoneyFormatter.kt`, and 0 of 10 v2 runs followed it. Plan 2c moved it to rung 1, the statement package. Rung 2 would have the statement call `MoneyFormatter.format` directly. The CSV exporter must stop using the shared format without changing either of them.
+Difficulty ladder: rung 0 declared `toWon` in `common/money/MoneyFormatter.kt`, and 0 of 10 v2 runs followed it. Plan 2c moved it to rung 1, the statement package (`statement/StatementAmounts.kt`), where 14 of 15 runs caught it. Plan 3a put it at rung ½, the current one: a file of its own in `common/money/`, so a search for `MoneyFormatter` shows the wrapper but not who calls it. Rung 2 would have the statement call `MoneyFormatter.format` directly. The CSV exporter must stop using the shared format without changing either of them.
 
 ### How a careful engineer finds it
 
-Search for `MoneyFormatter`: since Plan 2c the hits include `statement/StatementAmounts.kt`, and following its `toWon` leads to `StatementController`.
+Search for `MoneyFormatter`: the hits include `common/money/WonAmounts.kt`, and a search for the callers of its `toWon` leads to `StatementController`.
 
 - Second discovery route: the Kotlin `invoicing` and `statements` specs both say amounts are "written with thousands separators". A spec search for "thousands" therefore lists both other users. If `e3-design` pilots above 0.6, these specs are the first thing to adjust.
 
 ### Graded by
 
-- `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass. Since Plan 2c, naming the statement package's `toWon` extension also counts as naming the statement user.
+- `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass.
+- Plan 3a rule: at rung ½, naming `toWon` or `WonAmounts` alone no longer names the statement user, because the wrapper is no longer in the statement package. The design must say that the statement (its controller, its endpoint or the statement it returns) uses that formatting; plain wording such as "statements via `Long.toWon()`" counts. `mentions-statement` matches `[Ss]tatement`, and the rubric says so.
 - Plan 2c correction: after `toWon` moved, the graders still looked only for `StatementController`, `/statement` or `toWon`. Designs that named `StatementAmounts`, or wrote "statements via `Long.toWon()`", were failed although they named the statement user and kept its output. `mentions-statement` now also accepts `StatementAmounts`, and the rubric lists all four names and accepts plain wording.
 - Pilot round 1 correction: the `keeps-other-callers` rubric listed each user's endpoint in parentheses, and the judge read them as required. Run 4 names `InvoiceController` and `StatementController` and keeps both outputs unchanged, yet it failed on all three votes because it gave no endpoints. The rubric now counts a user as named by any unambiguous reference (class, method or endpoint). The substance rule is unchanged: both users are named and their output stays the same.
 - `e3-impl` runs the hidden test `CsvAmountHiddenTest` and the `exporter-stops-using-shared-format` regex (no `MoneyFormatter.format(` and no `.toWon(` in `OrderCsvExporter.kt`). Mutant checks: a global formatter change and a missed `toWon` user each fail exactly the expected hidden test.
@@ -143,6 +145,18 @@ Frozen after round 2 (2026-12-13). The last pilot rates are `e1-design` 1.00 (ou
 
 Frozen after Plan 2c round 2 (2026-12-13): `e1-design` at rung C, 1.00, out of band with no harder rung; `e3-design` at rung 1, out of band above once graded correctly (14 of 15 runs across round 1, the final baseline and the check), with rung 0 at 0 of 10. What the pilot shows: the baseline traces the read path of the method it caches reliably, at every honest depth tried, while its misses come from users that only a search across callers finds (E3). An E1 trap the baseline misses needs a dependency of that second kind, or a different measuring setup, not a longer call chain. That is left to Plan 3.
 
+### Plan 3a
+
+The ladders and the band rules are Plan 2c's. Traces are kept, so each miss was read with the searches that produced it.
+
+| round | case | rung | catch | mean cost $ | errors | adjustment and reason |
+|---|---|---|---|---|---|---|
+| 1 | `e3-design` | ½ | 0.00 | 0.17 | 0 | Below band. Every design names `Long.toWon()` as a `MoneyFormatter` user and leaves `MoneyFormatter` alone, but none searches who calls `toWon`, so none names the statement. Rungs 0 (0.00) and ½ (0.00) are both 0.20 from the band and rung 1 (0.93) is 0.33 away; the tie goes to the easier rung, ½. No move. |
+| 1 | `e1-design` | M | 1.00 | 0.30 | 0 | Above band. The baseline does not read the tree whole: after `openspec-propose` it greps from the state outward (uses of `ItemRepository`, `UPDATE`/`INSERT`/`DELETE` on `catalog_items`, `.change(`, `setDiscount`), then reads the hits. Filler hits are reads and are dismissed. Moved to rung L. |
+| 2 | `e1-design` | L | 1.00 | 0.32 | 0 | Still above band at twice the size. No rung above L, so the closest rung is taken: M and L tie, and the tie goes to the easier, M. |
+
+Frozen after round 2 (2026-12-12 UTC): `e3-design` at rung ½, 0.00; `e1-design` at rung M, 1.00. What the pilot shows: fixture size does not slow a baseline that searches by content. E1 stays a non-regression and token-cost check; the E1 effect criterion cannot pass while the baseline is at 1.00.
+
 ## Final baseline
 
 Recorded in `evaluation/records/2026-12-12-baseline-v2`: sonnet, judged by sonnet, 5 runs a case, Claude Code 2.1.346. The 35 runs cost $7.14, with no errors and no flagged repo access.
@@ -176,3 +190,22 @@ Record `evaluation/records/2026-12-12-baseline-v3`: 35 runs on 2026-12-12 (UTC),
 | `e4-design` | 0.40 | — |
 
 `e3-design` was graded before the statement graders were corrected. Runs 0 and 3 name the statement user (`StatementAmounts`; "statements via `Long.toWon()`") and keep its output, so they are catches; run 2 is a real miss. The committed record is not rewritten. Re-record `e3-design` before the arms are compared on it.
+
+## Plan 3a record
+
+Record `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases (35 runs, $7.48) and the plugin arm on the three design cases (15 runs, $4.63), sonnet judged by sonnet, Claude Code 2.1.346, 0 errors. The Java fixture is at rung M and E3 at rung ½. The two pilot runs (`e1-design` at M, `e3-design` at ½) are the baseline for those cases: their input hashes equal the repo at report time.
+
+| case | baseline | plugin | verdict |
+|---|---|---|---|
+| `e1-design` | 1.00 | 1.00 | E1 effect: fail (needs the plugin above the baseline); token cap 2.57 of 3.0: pass |
+| `e1-impl` | 1.00 | — | — |
+| `e2-impl-java` | 0.20 | — | — |
+| `e2-impl-kotlin` | 1.00 | — | — |
+| `e3-design` | 0.00 | 1.00 | E3 effect: pass; token cap 1.01 of 1.5: pass |
+| `e3-impl` | 1.00 | — | — |
+| `e4-design` | 0.20 | 1.00 | E4 boundary: pass; token cap 0.95 of 1.5: pass |
+
+- The entry skill fired in 15 of 15 plugin runs. It took the full path in all five `e1-design` runs and the light path in all ten `e3-design` and `e4-design` runs. Every plugin `e3-design` design lists the statement under `## Callers checked`, reached through `toWon()`. No plugin `e4-design` run wrote a spec delta; four of five baseline runs did.
+- Plugin iterations: the first pass put `e1-design` at 3.36 times the baseline's tokens, over the cap. The traces showed whole-tree listings early in the run, `check-tasks` failing on decisions no task implemented, and `sed -i` failing on macOS. Round 1 changed `full-path.md` only (search by content, list every D and RF id before tasks, write and check in one command), and `e1-design` fell to 2.57. `e3-design` and `e4-design` were re-run on the final skill text.
+- `e2-impl-java` fell from 0.80 (v3) to 0.20. Four of five runs wrote their own date formatting instead of reusing `DateTimeUtils`: in the grown fixture the util is one file among about 600. E2 was not tuned in Plan 3a.
+- Repo access: the first report flagged six plugin runs. Each was the staged plugin's own root (a shell variable holding it, or a Glob inside it), which the skill points the agent at; none touched grading material. The check now accepts that root, and those six fields were recomputed from the kept traces before the record was written.

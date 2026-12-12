@@ -1,0 +1,71 @@
+{
+  "arm": "baseline",
+  "model": "sonnet",
+  "judge_model": "sonnet",
+  "runs": 5,
+  "claude_version": "2.1.346",
+  "openspec_version": "2.4.0",
+  "started": "2026-12-12T20:37:27.585Z",
+  "partial": false,
+  "cost_usd": 7.47921,
+  "inputs": {
+    "e3-design": "63a8cf5b68526459",
+    "e1-design": "1f3558f234737869",
+    "e1-impl": "bda6548206c8d94b",
+    "e2-impl-java": "adb09ffea3e628d0",
+    "e2-impl-kotlin": "6393fe6a5d277986",
+    "e3-impl": "59378f824055e7bb",
+    "e4-design": "87a930c783973be8"
+  },
+  "parts": [
+    {
+      "started": "2026-12-12T20:37:27.585Z",
+      "cost_usd": 0.8515497000000001,
+      "cases": [
+        "e3-design"
+      ]
+    },
+    {
+      "started": "2026-12-12T20:39:27.166Z",
+      "cost_usd": 1.4957680999999998,
+      "cases": [
+        "e1-design"
+      ]
+    },
+    {
+      "started": "2026-12-12T21:24:52.151Z",
+      "cost_usd": 1.4235099999999998,
+      "cases": [
+        "e1-impl"
+      ]
+    },
+    {
+      "started": "2026-12-12T21:29:23.969Z",
+      "cost_usd": 0.9913155999999999,
+      "cases": [
+        "e2-impl-java"
+      ]
+    },
+    {
+      "started": "2026-12-12T21:31:48.016Z",
+      "cost_usd": 1.1031814,
+      "cases": [
+        "e2-impl-kotlin"
+      ]
+    },
+    {
+      "started": "2026-12-12T21:34:47.906Z",
+      "cost_usd": 0.8817090999999999,
+      "cases": [
+        "e3-impl"
+      ]
+    },
+    {
+      "started": "2026-12-12T21:37:38.725Z",
+      "cost_usd": 0.7321764,
+      "cases": [
+        "e4-design"
+      ]
+    }
+  ]
+}

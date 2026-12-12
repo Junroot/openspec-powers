@@ -28,6 +28,16 @@ class RepoTest(unittest.TestCase):
             self.assertIn("e3-design", header, name)
             self.assertIn("answer-key", header, name)
 
+    def test_current_record_is_plan3a(self):
+        import json
+        readme = (REPO_ROOT / "evaluation" / "README.md").read_text(encoding="utf-8")
+        found = re.search(r"records/(\d{4}-\d{2}-\d{2}-plan3a)", readme)
+        self.assertIsNotNone(found, "evaluation/README.md names no plan3a record")
+        record = REPO_ROOT / "evaluation" / "records" / found.group(1)
+        for name in ("baseline.meta.json", "plugin.meta.json"):
+            meta = json.loads((record / name).read_text(encoding="utf-8"))
+            self.assertIn("inputs", meta, name)
+
     def test_human_docs_have_korean_companion_in_sync(self):
         fence = re.compile(r"^```.*?^```", re.M | re.S)
         for name in HUMAN_DOCS:

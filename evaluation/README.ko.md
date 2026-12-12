@@ -23,8 +23,14 @@
 
 - E1 효과: `e1-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
 - E1 충실도: `e1-impl`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 낮지 않아야 합니다.
+- E3 효과: `e3-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
+- E4 경계: `e4-design`에서 plugin arm의 적발률이 0.8 이상이어야 합니다.
 - 토큰 상한: plugin 평균 토큰을 baseline 평균 토큰으로 나눈 값이 `full` 케이스는 3.0 이하, `light`
   케이스는 1.5 이하여야 합니다.
+
+요약에는 기준이 아닌 `플러그인 갈래` 절도 있습니다. 케이스마다 진입 스킬 `openspec-powers:change`가 발동한
+실행 수와, 설계가 어느 경로를 밟았는지(design.md에 `## Impact Map` 제목이 있으면 `full`, `## Callers checked`가
+있으면 `light`)를 보여 줍니다.
 
 trace에 result 이벤트가 없는 실행은 적발하지 못한 것으로 세고 토큰 평균에서는 제외합니다.
 `--max-cost-usd`에 걸려 중단된 suite는 partial로 표시되며, 리포트는 판정을 내리지 않습니다.
@@ -89,16 +95,21 @@ trace나 채점이 실패한 실행은 `error`를 채우고 `caught`를 false로
 attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`가 이미 있으면 scaffold는 덮어쓰지 않고 종료 코드 1로
 실패하므로 실제 파일을 바꾸는 일이 없습니다. 작업 공간을 손으로 재현할 때는 임시 `HOME`을 쓰세요.
 
-기록된 기준선을 새 plugin 실행과 비교하려면 기록 디렉터리와 plugin run 디렉터리를 넘깁니다.
+두 arm을 비교하려면 두 arm의 run 디렉터리를 넘깁니다. 한 arm의 실행들은 서로 다른 케이스를 맡아도 됩니다.
 
 ```
-python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v3 evaluation/out/runs/<plugin-run> --out evaluation/out/report
+python3 evaluation/run.py report evaluation/out/runs/<baseline-run> ... evaluation/out/runs/<plugin-run> ... --out evaluation/out/report
 ```
 
-`report`는 arm마다 run 디렉터리 또는 기록 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`,
+`report`는 run 디렉터리와 기록 디렉터리를 받아 `summary.md`, `summary.ko.md`,
 `<arm>.runs.jsonl`, `<arm>.meta.json`을 `--out`에 씁니다. 기록 디렉터리는 앞서 `report`가 쓴 디렉터리입니다.
-`meta.json`이나 `<arm>.meta.json`이 없는 디렉터리(2026-12-12 기록 등)는 거부합니다. 같은 arm의 입력이
-둘이면 거부합니다. 모델, 심판 모델, Claude Code 버전, 케이스당 실행 수가 다른 arm끼리는 통과·실패 판정을
+`meta.json`이나 `<arm>.meta.json`이 없는 디렉터리(2026-12-12 기록 등)는 거부합니다. `run`은 시작하기 전에
+입력의 해시를 구해 meta의 `inputs`에 남깁니다. 케이스마다 케이스 파일, 픽스처, 구현 케이스라면 승인된
+change와 숨은 테스트의 추적 파일을 해시하고, `plugin`에는 플러그인 갈래가 정리하는 파일의 해시를 둡니다.
+같은 arm의 입력이 여럿이면 케이스 단위로 합칩니다. 단, 겹치는 케이스가 없고, 모델·심판 모델·Claude Code
+버전·실행 수가 같고, 모든 케이스의 해시(plugin arm이면 플러그인 해시도)가 지금 저장소와 같아야 합니다.
+아니면 `report`는 아무것도 쓰지 않고 낡았거나 겹친 케이스를 밝힙니다. 모델, 심판 모델, Claude Code 버전,
+케이스당 실행 수, 또는 두 arm에 함께 있는 케이스의 입력 해시가 다른 arm끼리는 통과·실패 판정을
 내리지 않고, 요약에 그 사실을 적습니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
 `/tmp/`, `/var/folders/`, 이메일처럼 보이는 문자열이 있으면 아무것도 쓰지 않습니다.
 
@@ -111,7 +122,8 @@ python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v3 evalu
 `hidden-tests`, `solution.patch`, `evaluation/cases`)를 가리키는 호출은 기록의 `repo_access` 필드에 남고, `run`이
 stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...`를 출력합니다. 이 경고가 뜨면
 해당 실행의 trace와 작업 공간을 살펴본 뒤, 그 실행을 버리고 케이스를 다시 실행한 다음 기록하세요. 계획 2b에서는
-66회 가운데 0회가 표시되었습니다. `repo_access`가 비어 있지 않은 기록이 있으면 `report`가 요약에
+66회 가운데 0회가 표시되었습니다. 정리된 플러그인의 루트 자체는 안쪽으로 칩니다. change 스킬이
+에이전트에게 `<plugin root>`를 쓰라고 하기 때문입니다. `repo_access`가 비어 있지 않은 기록이 있으면 `report`가 요약에
 `저장소 접근이 표시된 실행 N회: ...` 줄을 추가합니다.
 
 ## 비용
@@ -131,9 +143,13 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
 
-계획 3이 비교하는 기준선은 `evaluation/records/2026-12-12-baseline-v3`입니다. 기록의 날짜는 실행을 시작한 UTC
-날짜입니다. `-v2`는 eval-cases-v2 픽스처를, `-v3`는 계획 2c 함정을 뜻합니다(첫 기록 `2026-12-12-baseline`은
-가장 이전 픽스처를 쟀습니다). v3의 `e3-design` 결과는 명세서 채점을 교정하기 전에 채점되었습니다. 교정한 비율은
-정답지에 있습니다. 두 arm을 `e3-design`에서 비교하기 전에 `e3-design` 기준선을 따로 기록하고(`run --arm baseline --case e3-design`) 그 실행 디렉터리를 `e3-design` plugin 실행과 함께 `report`에 넘기거나, 기준선 전체를 다시 기록하세요. `report`는 arm마다 출처를 하나만 받기 때문입니다.
-픽스처, 승인된 change, 숨은 테스트, 케이스, 채점 중 무엇이든 바뀌면 두 arm을 비교하기 전에 기준선을 다시
-기록해야 합니다. `report`는 그런 변경을 감지하지 못하기 때문입니다.
+비교 기록은 `evaluation/records/2026-12-12-plan3a`입니다. 일곱 케이스 모두의 baseline v4와, 설계 케이스 세
+개의 plugin arm이 들어 있습니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
+픽스처를, `-v3`는 계획 2c 함정을(첫 기록 `2026-12-12-baseline`은 가장 이전 픽스처를 쟀습니다), `-plan3a`는
+키운 Java 시험 코드와 E3 ½단을 뜻합니다. 이전 기록에는 입력 해시가 없어 새 실행과 합칠 수 없습니다. 케이스의
+픽스처, 승인된 change, 숨은 테스트, 케이스 파일이 바뀌면 해시가 바뀌므로, 바뀌기 전에 기록한 그 케이스의
+실행은 `report`가 합치기를 거부합니다. 채점 코드(`evaluation/osp_eval/`)의 변경은 해시하지 않습니다. 기록하기
+전에 다시 실행하거나 다시 채점하세요.
+
+실행마다 trace를 `evaluation/out/runs/<run>/artifacts/<case>/<index>/trace.jsonl`에, 실행이 쓴 산출물 옆에
+남깁니다. trace에는 로컬 경로가 들어 있어 커밋하지 않으며, 기록은 trace를 가리키지 않습니다.

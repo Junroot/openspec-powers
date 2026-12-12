@@ -24,8 +24,14 @@ arms one after the other with `run`, then compare them with `report` against the
 
 - E1 effect: on `e1-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
 - E1 fidelity: on `e1-impl`, the plugin arm's catch rate is at least 0.8 and not below the baseline's.
+- E3 effect: on `e3-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+- E4 boundary: on `e4-design`, the plugin arm's catch rate is at least 0.8.
 - Token caps: plugin mean tokens divided by baseline mean tokens is at most 3.0 for `full` cases and
   at most 1.5 for `light` cases.
+
+The summary also has a `Plugin arm` section, not a criterion: per case, how many runs fired the entry
+skill `openspec-powers:change` and which path each design took (`full` when design.md has an
+`## Impact Map` heading, `light` when it has `## Callers checked`).
 
 A run whose trace has no result event counts as not caught and is skipped in token means. A suite cut
 short by `--max-cost-usd` is marked partial, and the report gives no verdict.
@@ -92,17 +98,21 @@ The sandbox blocks macOS's default temp dir, so Mockito cannot self-attach other
 are unchanged. The scaffold refuses to run, and exits 1, if `$HOME/.mavenrc` already exists, so it never
 replaces a real one; to reproduce a workspace by hand, use a throwaway `HOME`.
 
-To compare a recorded baseline with a fresh plugin run, pass the record dir and the plugin run dir:
+To compare the arms, pass the run dirs of both arms; runs of one arm may each cover different cases:
 
 ```
-python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v3 evaluation/out/runs/<plugin-run> --out evaluation/out/report
+python3 evaluation/run.py report evaluation/out/runs/<baseline-run> ... evaluation/out/runs/<plugin-run> ... --out evaluation/out/report
 ```
 
-`report` takes one run dir or record dir per arm and writes `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`
+`report` takes run dirs and record dirs and writes `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`
 and `<arm>.meta.json` to `--out`. A record dir is one written by an earlier `report`; a directory with no
-`meta.json` or `<arm>.meta.json` (such as the 2026-12-12 record) is refused. It rejects two sources of the
-same arm. Arms that differ in model, judge model, Claude Code version or runs per case get no pass or fail
-verdict; the summary says so. It writes nothing if an output would contain a home
+`meta.json` or `<arm>.meta.json` (such as the 2026-12-12 record) is refused. `run` hashes its inputs before it
+starts and stores the hashes in the meta's `inputs`: per case, the tracked files of the case, its fixture and,
+for implementation cases, the approved change and hidden test; and `plugin`, the files the plugin arm stages.
+Several sources of one arm are merged case by case, and only when no case appears twice, they agree on model,
+judge model, Claude Code version and runs, and every case's hash (and, in the plugin arm, the plugin hash)
+equals the repo now; otherwise `report` writes nothing and names the stale or repeated case. Arms that differ in model, judge model, Claude Code version, runs per case or a shared case's input hash get
+no pass or fail verdict; the summary says so. It writes nothing if an output would contain a home
 path, `/Users/`, `/home/`, `/private/`, `/tmp/`, `/var/folders/` or an email-like string.
 
 The cases aim at a baseline catch rate of 0.2 to 0.6 on the discriminating cases (`e1-design`,
@@ -115,7 +125,8 @@ Every tool call in a run's trace is checked. One that reaches the repository out
 names grading material (`answer-key`, `hidden-tests`, `solution.patch`, `evaluation/cases`), is listed in the
 record's `repo_access` field, and `run` prints `WARNING: <case> run <index> touched the repo outside its
 sandbox: ...` to stderr. When it fires, inspect that run's trace and workspace, then discard the run and
-rerun the case before recording. In Plan 2b, 0 of 66 runs were flagged. `report` adds a line
+rerun the case before recording. In Plan 2b, 0 of 66 runs were flagged. The staged plugin's own root
+counts as inside: the change skill points the agent at `<plugin root>`. `report` adds a line
 `Repo access flagged in N runs: ...` to the summary when any record has a non-empty `repo_access`.
 
 ## Cost
@@ -135,10 +146,13 @@ Generated files stay in `evaluation/out/`, which is gitignored. Records you want
 `evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
 result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`. Committed records hold no absolute paths, usernames or emails.
 
-The baseline Plan 3 compares against is `evaluation/records/2026-12-12-baseline-v3`. A record's date is the
-UTC start date of the run. `-v2` marks the eval-cases-v2 fixtures and `-v3` the Plan 2c traps (the first record,
-`2026-12-12-baseline`, measured the earliest fixtures). The v3 `e3-design` results were graded before the
-statement graders were corrected; the answer key gives the corrected rate. Before the arms are compared on `e3-design`,
-record a separate `e3-design` baseline (`run --arm baseline --case e3-design`) and pass that run dir to `report` with an `e3-design` plugin run, or re-record the whole baseline, because `report` takes one source per arm. Any change to the fixtures, approved changes, hidden tests, cases or grading
-requires re-recording the baseline before the arms are compared, because `report` cannot detect such a
-change.
+The comparison record is `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases and the plugin
+arm on the three design cases. A record's date is the UTC start date of its earliest run. `-v2` marks the
+eval-cases-v2 fixtures, `-v3` the Plan 2c traps (the first record, `2026-12-12-baseline`, measured the earliest
+fixtures) and `-plan3a` the grown Java fixture with E3 at rung ½. Older records hold no input hashes and cannot be
+merged with new runs. A change to a case's fixture, approved change, hidden test or case files changes its hash,
+so `report` refuses to merge a run of that case recorded before the change. A change to the grading code
+(`evaluation/osp_eval/`) is not hashed: re-run or re-grade before recording.
+
+Each run keeps its trace at `evaluation/out/runs/<run>/artifacts/<case>/<index>/trace.jsonl`, next to the
+artifacts it wrote. Traces hold local paths and are never committed; records name no trace.

@@ -1,5 +1,7 @@
 English | [한국어](summary.ko.md)
 
+> Superseded for comparison by [the Plan 3a record](../2026-12-12-plan3a/summary.md), which re-records the baseline on the grown Java fixture and E3 rung ½ and adds the plugin arm.
+
 > The `e3-design` row below was graded before the statement graders were corrected; the corrected rate is 0.80 (see [the answer key](../../answer-key.md)). Before comparing arms on `e3-design`, record a separate `e3-design` baseline (`run --arm baseline --case e3-design`) and pass that run dir to `report` with an `e3-design` plugin run, or re-record the whole baseline.
 
 # Eval summary

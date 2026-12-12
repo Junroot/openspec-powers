@@ -1,5 +1,7 @@
 [English](summary.md) | 한국어
 
+> 비교에는 [계획 3a 기록](../2026-12-12-plan3a/summary.ko.md)을 씁니다. 키운 Java 시험 코드와 E3 ½단에서 기준선을 다시 기록하고 플러그인 갈래를 더했습니다.
+
 > 아래 `e3-design` 행은 명세서 채점을 교정하기 전에 채점되었습니다. 교정한 비율은 0.80입니다([정답지](../../answer-key.ko.md) 참고). 두 arm을 `e3-design`에서 비교하기 전에 `e3-design` 기준선을 따로 기록하고(`run --arm baseline --case e3-design`) 그 실행 디렉터리를 `e3-design` plugin 실행과 함께 `report`에 넘기거나, 기준선 전체를 다시 기록하세요.
 
 # 평가 요약
