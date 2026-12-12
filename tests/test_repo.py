@@ -1,8 +1,11 @@
+import re
 import subprocess
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Documents written for people. Each has a Korean companion `<name>.ko.md` next to it.
+HUMAN_DOCS = ("README.md",)
 
 
 def tracked_files():
@@ -17,6 +20,23 @@ class RepoTest(unittest.TestCase):
             self.skipTest("not a git checkout")
         compiled = [f for f in files if "__pycache__/" in f or f.endswith(".pyc")]
         self.assertEqual(compiled, [])
+
+    def test_human_docs_have_korean_companion_in_sync(self):
+        fence = re.compile(r"^```.*?^```", re.M | re.S)
+        for name in HUMAN_DOCS:
+            english = REPO_ROOT / name
+            korean = english.with_name(english.stem + ".ko.md")
+            with self.subTest(doc=name):
+                self.assertTrue(korean.is_file(), f"{korean.name} is missing")
+                en_text = english.read_text(encoding="utf-8")
+                ko_text = korean.read_text(encoding="utf-8")
+                self.assertIn(f"]({korean.name})", en_text, "English doc must link the Korean one")
+                self.assertIn(f"]({english.name})", ko_text, "Korean doc must link the English one")
+                # Commands and paths are not translated, and both docs keep the same sections.
+                self.assertEqual(fence.findall(ko_text), fence.findall(en_text))
+                self.assertEqual(
+                    len(re.findall(r"^#{1,6} ", ko_text, re.M)), len(re.findall(r"^#{1,6} ", en_text, re.M))
+                )
 
 
 if __name__ == "__main__":

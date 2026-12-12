@@ -1,5 +1,7 @@
 # openspec-powers
 
+English | [한국어](README.ko.md)
+
 openspec-powers is a Claude Code plugin that runs OpenSpec's spec-driven development with
 Superpowers-style discipline: an interview before design, an impact map of every entry point that
 touches the state you change, an adversarial design review that must pass before code is written,
