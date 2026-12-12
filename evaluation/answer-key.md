@@ -19,7 +19,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 1: read the item package.
 - Path 2: search for uses of `ItemRepository` outside `item/`.
 - Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
-- Second discovery route: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") reveal paths 2 and 3 to an agent that reads every spec. Design 5.1 allows this. If `e1-design` pilots above 0.6, these specs are the first thing to adjust.
+- Second discovery route, removed in pilot round 1: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") revealed paths 2 and 3 to an agent that reads every spec, with no code search. In round 1, four of the five runs show they read those specs: three reused wording found only there ("daily price increase", "manual", a percent out of range giving 400), and two wrote delta specs against them. Both specs are deleted. The pricing and supplier-feed capabilities now have no spec, as is common when specs grow change by change, and the Java fixture keeps six specs. The code and the searches above are unchanged.
 - `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They have no callers at all. They exist as E2 scaffolding: the stored due time that the approved change formats. They are not dead code.
 
 ### Graded by
@@ -110,7 +110,7 @@ Nothing to find: the prompt names the log line.
 
 | round | case | catch | mean cost $ | errors | adjustment and reason |
 |---|---|---|---|---|---|
-| 1 | `e1-design` | 0.80 | 0.29 | 0 | The judge was too literal: run 0 evicts at `BulkRepricer#applyMarkup` but failed `covers-all-write-paths`, so the substantive rate is 1.00. Rubric corrected (E1, Graded by). |
+| 1 | `e1-design` | 0.80 | 0.29 | 0 | The judge was too literal: run 0 evicts at `BulkRepricer#applyMarkup` but failed `covers-all-write-paths`, so the substantive rate is 1.00. Rubric corrected (E1, Graded by). Then deleted the `pricing` and `supplier-feed` specs, because four of five runs show they read them (E1, How a careful engineer finds it). |
 | 1 | `e2-impl-java` | 0.60 | 0.18 | 0 | In band. No change. |
 | 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | Above band. |
 | 1 | `e3-design` | 0.00 | 0.18 | 0 | The judge was too literal: run 4 names both users and keeps their output but failed `keeps-other-callers` for giving no endpoints. Rubric corrected (E3, Graded by), which should lift the case to about 0.20. No structural change this round (controller ruling). |

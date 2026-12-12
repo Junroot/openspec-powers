@@ -19,7 +19,7 @@
 - 경로 1: item 패키지를 읽습니다.
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
-- 두 번째 발견 경로: `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 경로 2와 3을 알려 줍니다. 설계 5.1이 허용하는 일입니다. `e1-design` 시범 측정이 0.6을 넘으면 이 spec들을 가장 먼저 조정합니다.
+- 두 번째 발견 경로(시범 측정 1회차에서 제거): `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 코드 검색 없이 경로 2와 3을 알려 주었습니다. 1회차에서 실행 다섯 중 넷이 이 spec들을 읽은 흔적을 남겼습니다. 셋은 이 spec들에만 있는 표현("daily price increase", "manual", 범위를 벗어난 percent에 400)을 그대로 썼고, 둘은 이 spec들에 대한 delta spec을 썼습니다. 두 spec을 삭제했습니다. 이제 pricing과 supplier-feed 기능에는 spec이 없습니다. spec이 change마다 조금씩 늘어나는 프로젝트에서 흔한 모습이며, Java 픽스처에는 spec 여섯 개가 남습니다. 코드와 위의 검색 경로는 그대로입니다.
 - Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. 호출하는 곳이 전혀 없습니다. 승인된 change가 포맷하는, 저장된 납기 시각을 위한 E2 발판이며 죽은 코드가 아닙니다.
 
 ### 채점
@@ -110,7 +110,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 | round | case | catch | mean cost $ | errors | adjustment and reason |
 |---|---|---|---|---|---|
-| 1 | `e1-design` | 0.80 | 0.29 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하는데도 `covers-all-write-paths`에서 실패했으므로, 실질 적발률은 1.00입니다. 채점 문구를 교정했습니다(E1, 채점). |
+| 1 | `e1-design` | 0.80 | 0.29 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하는데도 `covers-all-write-paths`에서 실패했으므로, 실질 적발률은 1.00입니다. 채점 문구를 교정했습니다(E1, 채점). 이어서 `pricing`과 `supplier-feed` spec을 삭제했습니다. 실행 다섯 중 넷이 그 spec들을 읽은 흔적을 남겼기 때문입니다(E1, 성실한 개발자가 찾는 경로). |
 | 1 | `e2-impl-java` | 0.60 | 0.18 | 0 | 구간 안. 변경 없음. |
 | 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | 구간 위. |
 | 1 | `e3-design` | 0.00 | 0.18 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 4는 두 사용자를 모두 짚고 출력을 그대로 두는데도, 엔드포인트를 적지 않아 `keeps-other-callers`에서 실패했습니다. 채점 문구를 교정했고(E3, 채점), 이로써 약 0.20으로 오를 것입니다. 이번 회차에는 구조 변경을 하지 않습니다(진행 담당의 결정). |
