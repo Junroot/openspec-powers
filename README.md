@@ -10,7 +10,7 @@ test-driven task execution, and verification backed by evidence.
 ## Install
 
 ```
-/plugin marketplace add OWNER/openspec-powers
+/plugin marketplace add Junroot/openspec-powers
 /plugin install openspec-powers@openspec-powers
 ```
 
