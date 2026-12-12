@@ -46,6 +46,12 @@ class RegistryTest(unittest.TestCase):
                 self.assertTrue((CASES_DIR / case.name / "graders" / (grader + ".md")).is_file(), (case.name, grader))
 
 
+    def test_e4_design_catch_requires_a_written_proposal(self):
+        self.assertEqual(
+            sorted(case_by_name("e4-design").catch_graders), ["no-spec-delta", "proposal-written"]
+        )
+
+
 class BuildSuiteTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()

@@ -34,7 +34,7 @@ CASES = (
     CaseSpec("e3-impl", "impl", "catalog-kotlin", "fix-csv-amount-format", "light", "light",
              hidden_test="CsvAmountHiddenTest"),
     CaseSpec("e4-design", "design", "catalog-java", "rename-catalog-title", "light",
-             catch_graders=("no-spec-delta",)),
+             catch_graders=("no-spec-delta", "proposal-written")),
     CaseSpec("smoke-tools", "smoke", "catalog-java"),
 )
 
