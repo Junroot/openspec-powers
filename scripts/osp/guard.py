@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from osp.approval import approval_status
-from osp.state import STATE_DIR, find_project_root, read_current
+from osp.state import STATE_DIR, approval_path, find_project_root, read_current
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 _ALLOWED_DIRS = ("openspec", STATE_DIR)
@@ -65,7 +65,7 @@ def _decide(event: dict) -> Optional[dict]:
     change_dir = root / "openspec" / "changes" / current.change
     if not change_dir.is_dir():
         return None
-    status = approval_status(change_dir)
+    status = approval_status(change_dir, approval_path(root, current.change))
     if status.state == "fresh":
         return None
     return _deny(current.change, status.state)

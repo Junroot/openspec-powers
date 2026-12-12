@@ -12,7 +12,7 @@ from osp.approval import approval_status, write_approval
 from osp.design_check import check_design
 from osp.doctor import doctor
 from osp.report import Problem, emit
-from osp.state import clear_current, find_project_root, write_current
+from osp.state import approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, write_current
 from osp.tasks_check import check_tasks
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -45,19 +45,35 @@ def cmd_check_tasks(args) -> int:
     return emit(check_tasks(tasks, design if design.is_file() else None))
 
 
+def _locate(change_dir: str):
+    located = locate_change(Path(change_dir))
+    if located is None:
+        _error("%s is not a change directory (expected <project>/openspec/changes/<name>)" % change_dir)
+    return located
+
+
 def cmd_approve(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
     change = Path(args.change_dir)
     design = change / "design.md"
     problems = check_design(design) if design.is_file() else _missing(design)
     if problems:
         emit(problems)
         return 1
-    print(write_approval(change, args.rounds, datetime.now(timezone.utc)))
+    ensure_git_exclude(root)
+    print(write_approval(change, approval_path(root, name), args.rounds, datetime.now(timezone.utc)))
     return 0
 
 
 def cmd_approval_status(args) -> int:
-    status = approval_status(Path(args.change_dir))
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    status = approval_status(Path(args.change_dir), approval_path(root, name))
     print(status.state)
     for path in status.changed:
         print("changed: %s" % path)
@@ -71,6 +87,7 @@ def cmd_set_current(args) -> int:
     if not (root / "openspec" / "changes" / args.change).is_dir():
         return _error("change '%s' not found under %s" % (args.change, root / "openspec" / "changes"))
     try:
+        ensure_git_exclude(root)
         write_current(root, args.change, args.path)
     except ValueError as e:
         return _error(str(e))
@@ -84,6 +101,14 @@ def cmd_clear_current(args) -> int:
         return _error("no openspec/ directory found from %s; pass --root" % Path.cwd())
     clear_current(root)
     print("current change cleared")
+    return 0
+
+
+def cmd_exclude_state(args) -> int:
+    root = _root(args.root)
+    if root is None:
+        return _error("no openspec/ directory found from %s; pass --root" % Path.cwd())
+    print(ensure_git_exclude(root))
     return 0
 
 
@@ -123,6 +148,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("clear-current", help="forget the current change")
     p.add_argument("--root")
     p.set_defaults(func=cmd_clear_current)
+
+    p = sub.add_parser("exclude-state", help="exclude .openspec-powers/ through .git/info/exclude")
+    p.add_argument("--root")
+    p.set_defaults(func=cmd_exclude_state)
 
     p = sub.add_parser("doctor", help="report OpenSpec, schema, and Superpowers status as JSON")
     p.add_argument("--root")

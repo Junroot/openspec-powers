@@ -6,9 +6,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from osp.approval import APPROVAL_FILE
 from osp.cli import main
-from osp.state import read_current
+from osp.state import approval_path, read_current
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VALID_DESIGN = Path(__file__).parent / "fixtures" / "design" / "valid.md"
@@ -36,7 +35,7 @@ class CliTest(unittest.TestCase):
         code, out = call("approve", self.change, "--rounds", 1)
         self.assertEqual(code, 1)
         self.assertIn("missing-section:Impact Map", out)
-        self.assertFalse((self.change / APPROVAL_FILE).exists())
+        self.assertFalse(approval_path(self.root, "add-cache").exists())
 
     def test_cli_approval_status_exit_codes(self):
         shutil.copy(VALID_DESIGN, self.change / "design.md")

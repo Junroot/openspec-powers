@@ -7,7 +7,7 @@ from pathlib import Path
 
 from osp.approval import write_approval
 from osp.guard import decide
-from osp.state import STATE_DIR, clear_current, find_project_root, read_current, write_current
+from osp.state import STATE_DIR, approval_path, clear_current, find_project_root, read_current, write_current
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)
@@ -71,13 +71,13 @@ class GuardTest(unittest.TestCase):
 
     def test_denies_when_stale(self):
         write_current(self.root, "add-cache", "full")
-        write_approval(self.change, 1, NOW)
+        write_approval(self.change, approval_path(self.root, "add-cache"), 1, NOW)
         (self.change / "design.md").write_text("# Design\n\nChanged.\n", encoding="utf-8")
         self.assert_deny(decide(self.event(self.source())), "stale")
 
     def test_allows_when_fresh(self):
         write_current(self.root, "add-cache", "full")
-        write_approval(self.change, 1, NOW)
+        write_approval(self.change, approval_path(self.root, "add-cache"), 1, NOW)
         self.assertIsNone(decide(self.event(self.source())))
 
     def test_allows_when_change_dir_absent(self):
