@@ -48,7 +48,8 @@ contract changes. Then it picks a path and says which:
 - **Light path**, for small, contained fixes: it searches every caller of the code it changes,
   follows wrappers (helpers, extension functions, delegating methods) until no new one appears, and
   writes a short design with a `## Callers checked` section. It writes a spec delta only when an
-  existing spec no longer holds.
+  existing spec no longer holds or the fix creates behavior others will rely on; otherwise it marks
+  the change `skip_specs: true` so OpenSpec still validates it.
 
 The skill stops when tasks.md is written. The adversarial design review, the approval gate and the
 implementation steps are not part of it yet.
@@ -61,13 +62,13 @@ the three design cases.
 
 | case | what a catch means | baseline | plugin | verdicts |
 |---|---|---|---|---|
-| `e1-design` | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 2.57 of 3.0: pass |
-| `e3-design` | a fix to one export names both other users of a shared formatter, one behind a wrapper, and keeps their output | 0.00 | 1.00 | E3 effect: pass; token cap 1.01 of 1.5: pass |
-| `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.20 | 1.00 | E4 boundary: pass; token cap 0.95 of 1.5: pass |
+| `e1-design` | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 2.45 of 3.0: pass |
+| `e3-design` | a fix to one export names both other users of a shared formatter, one behind a wrapper, and keeps their output | 0.00 | 1.00 | E3 effect: pass; token cap 0.96 of 1.5: pass |
+| `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.82 of 1.5: pass |
 
 The entry skill fired in all 15 plugin runs, chose the full path for `e1-design` and the light path
-for the other two. On `e1-design` the plugin spends 2.6 times the baseline's tokens and catches
-nothing more; growing the Java fixture tenfold did not lower the baseline. The traps and the pilot
+for the other two. On `e1-design` the plugin spends 2.45 times the baseline's tokens and catches
+nothing more; growing the Java fixture twentyfold did not lower the baseline. The traps and the pilot
 log are in [the answer key](evaluation/answer-key.md).
 
 ## Requirements

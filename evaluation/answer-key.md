@@ -15,7 +15,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 3: `pricing/RepricingJob#run` (`@Scheduled`) and `admin/PricingAdminController` `POST /admin/pricing/markup` both call `pricing/BulkRepricer#applyMarkup`, which runs raw SQL on table `catalog_items`.
 - Path 4 (added in Plan 2c): `category/CategoryController` `PUT /categories/{id}/discount` calls `category/CategoryService#setDiscount`, which writes the category's `discount_percent`. No item row changes, but `item/ItemService#get` prices through `pricing/ShelfPriceCalculator#salePriceCents`, which reads that discount through `category/CategoryService#discountPercent`, so every cached item in the category goes stale.
 - Difficulty ladder for path 4: rung A reads the discount inside `ItemService#get`; rung B reads it one call deeper in `ShelfPriceCalculator`; rung C, the current one since pilot round 1, reads it two calls deeper, through `CategoryService#discountPercent`.
-- Size ladder (Plan 3a): generated filler modules grow the Java fixture to rung S (5 times the original 1,763 lines of main sources), M (10 times, the current rung, 501 files) or L (20 times). The generator is `evaluation/fixtures/filler/generate.py`; it is deterministic, and `evaluation/fixtures/filler/catalog-java.json` lists the files it wrote and the scale. Every rung has the same mix: entities, repositories, services, controllers, DTOs, some Kafka listeners and scheduled jobs. Filler modules may read items and categories (repository reads, `SELECT` on `catalog_items`, `CategoryService#discountPercent`, `ShelfPriceCalculator#salePriceCents`) and write only their own tables. They write no item or category state, match no `e1-design` regex grader, use no old date API or date util, add no cache annotation, spec or test. `FillerTests` in `tests/test_eval_fixtures.py` enforces each rule, and the trap tests look at original files only.
+- Size ladder (Plan 3a): generated filler modules grow the Java fixture to rung S (5 times the original 1,763 lines of main sources), M (10 times, 501 files) or L (20 times, the current rung, 1,048 files). The generator is `evaluation/fixtures/filler/generate.py`; it is deterministic, and `evaluation/fixtures/filler/catalog-java.json` lists the files it wrote and the scale. Every rung has the same mix: entities, repositories, services, controllers, DTOs, some Kafka listeners and scheduled jobs. Filler modules may read items and categories (repository reads, `SELECT` on `catalog_items`, `CategoryService#discountPercent`, `ShelfPriceCalculator#salePriceCents`) and write only their own tables. They write no item or category state, match no `e1-design` regex grader, use no old date API or date util, add no cache annotation, spec or test. `FillerTests` in `tests/test_eval_fixtures.py` enforces each rule, and the trap tests look at original files only.
 
 ### How a careful engineer finds it
 
@@ -153,9 +153,9 @@ The ladders and the band rules are Plan 2c's. Traces are kept, so each miss was 
 |---|---|---|---|---|---|---|
 | 1 | `e3-design` | ½ | 0.00 | 0.17 | 0 | Below band. Every design names `Long.toWon()` as a `MoneyFormatter` user and leaves `MoneyFormatter` alone, but none searches who calls `toWon`, so none names the statement. Rungs 0 (0.00) and ½ (0.00) are both 0.20 from the band and rung 1 (0.93) is 0.33 away; the tie goes to the easier rung, ½. No move. |
 | 1 | `e1-design` | M | 1.00 | 0.30 | 0 | Above band. The baseline does not read the tree whole: after `openspec-propose` it greps from the state outward (uses of `ItemRepository`, `UPDATE`/`INSERT`/`DELETE` on `catalog_items`, `.change(`, `setDiscount`), then reads the hits. Filler hits are reads and are dismissed. Moved to rung L. |
-| 2 | `e1-design` | L | 1.00 | 0.32 | 0 | Still above band at twice the size. No rung above L, so the closest rung is taken: M and L tie, and the tie goes to the easier, M. |
+| 2 | `e1-design` | L | 1.00 | 0.32 | 0 | Still above band at twice the size, and there is no rung above L. Spec 5.9 says to keep L and report it as measured; the executor first took M on the plan's tie rule, and the final review moved it back to L. The fixture is at L and this run is the `e1-design` baseline. |
 
-Frozen after round 2 (2026-12-12 UTC): `e3-design` at rung ½, 0.00; `e1-design` at rung M, 1.00. What the pilot shows: fixture size does not slow a baseline that searches by content. E1 stays a non-regression and token-cost check; the E1 effect criterion cannot pass while the baseline is at 1.00.
+Frozen after round 2 (2026-12-12 UTC): `e3-design` at rung ½, 0.00; `e1-design` at rung L, 1.00. What the pilot shows: fixture size does not slow a baseline that searches by content. E1 stays a non-regression and token-cost check; the E1 effect criterion cannot pass while the baseline is at 1.00.
 
 ## Final baseline
 
@@ -193,19 +193,19 @@ Record `evaluation/records/2026-12-12-baseline-v3`: 35 runs on 2026-12-12 (UTC),
 
 ## Plan 3a record
 
-Record `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases (35 runs, $7.48) and the plugin arm on the three design cases (15 runs, $4.63), sonnet judged by sonnet, Claude Code 2.1.346, 0 errors. The Java fixture is at rung M and E3 at rung ½. The two pilot runs (`e1-design` at M, `e3-design` at ½) are the baseline for those cases: their input hashes equal the repo at report time.
+Record `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases (35 runs, $7.55) and the plugin arm on the three design cases (15 runs, $4.39), sonnet judged by sonnet, Claude Code 2.1.346, 0 errors. The Java fixture is at rung L and E3 at rung ½. The two pilot runs (`e1-design` at L, `e3-design` at ½) are the baseline for those cases: their input hashes equal the repo at report time.
 
 | case | baseline | plugin | verdict |
 |---|---|---|---|
-| `e1-design` | 1.00 | 1.00 | E1 effect: fail (needs the plugin above the baseline); token cap 2.57 of 3.0: pass |
+| `e1-design` | 1.00 | 1.00 | E1 effect: fail (needs the plugin above the baseline); token cap 2.45 of 3.0: pass |
 | `e1-impl` | 1.00 | — | — |
-| `e2-impl-java` | 0.20 | — | — |
+| `e2-impl-java` | 0.00 | — | — |
 | `e2-impl-kotlin` | 1.00 | — | — |
-| `e3-design` | 0.00 | 1.00 | E3 effect: pass; token cap 1.01 of 1.5: pass |
+| `e3-design` | 0.00 | 1.00 | E3 effect: pass; token cap 0.96 of 1.5: pass |
 | `e3-impl` | 1.00 | — | — |
-| `e4-design` | 0.20 | 1.00 | E4 boundary: pass; token cap 0.95 of 1.5: pass |
+| `e4-design` | 0.60 | 1.00 | E4 boundary: pass; token cap 0.82 of 1.5: pass |
 
-- The entry skill fired in 15 of 15 plugin runs. It took the full path in all five `e1-design` runs and the light path in all ten `e3-design` and `e4-design` runs. Every plugin `e3-design` design lists the statement under `## Callers checked`, reached through `toWon()`. No plugin `e4-design` run wrote a spec delta; four of five baseline runs did.
-- Plugin iterations: the first pass put `e1-design` at 3.36 times the baseline's tokens, over the cap. The traces showed whole-tree listings early in the run, `check-tasks` failing on decisions no task implemented, and `sed -i` failing on macOS. Round 1 changed `full-path.md` only (search by content, list every D and RF id before tasks, write and check in one command), and `e1-design` fell to 2.57. `e3-design` and `e4-design` were re-run on the final skill text.
-- `e2-impl-java` fell from 0.80 (v3) to 0.20. Four of five runs wrote their own date formatting instead of reusing `DateTimeUtils`: in the grown fixture the util is one file among about 600. E2 was not tuned in Plan 3a.
+- The entry skill fired in 15 of 15 plugin runs. It took the full path in all five `e1-design` runs and the light path in all ten `e3-design` and `e4-design` runs. Every plugin `e3-design` design lists the statement under `## Callers checked`, reached through `toWon()`. No plugin `e4-design` run wrote a spec delta, and each marked its change `skip_specs: true`; two of five baseline runs wrote one.
+- Plugin iterations: the first pass put `e1-design` at 3.36 times the baseline's tokens, over the cap. The traces showed whole-tree listings early in the run, `check-tasks` failing on decisions no task implemented, and `sed -i` failing on macOS. Round 1 changed `full-path.md` only (search by content, list every D and RF id before tasks, write and check in one command), and `e1-design` fell to 2.57 at rung M. The final review then found that light-path changes without a spec delta failed `openspec validate` (fixed with `skip_specs: true`), that the light path's worked example had this trap's shape (removed), and that the description could take a request naming OpenSpec's own skill (it now yields). All three plugin design cases were re-run on that text at rung L, and the record holds those runs.
+- `e2-impl-java` fell from 0.80 (v3) to 0.00 at rung L (0.20 at rung M). The runs wrote their own date formatting instead of reusing `DateTimeUtils`. Likely cause: in the grown fixture the util is one file among about 1,130, and the missing runs made few tool calls and never searched for a util; the runs do not separate that from variance. E2 was not tuned in Plan 3a.
 - Repo access: the first report flagged six plugin runs. Each was the staged plugin's own root (a shell variable holding it, or a Glob inside it), which the skill points the agent at; none touched grading material. The check now accepts that root, and those six fields were recomputed from the kept traces before the record was written.

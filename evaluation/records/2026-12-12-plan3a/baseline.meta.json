@@ -7,15 +7,15 @@
   "openspec_version": "2.4.0",
   "started": "2026-12-12T20:37:27.585Z",
   "partial": false,
-  "cost_usd": 7.47921,
+  "cost_usd": 7.55139,
   "inputs": {
     "e3-design": "63a8cf5b68526459",
-    "e1-design": "1f3558f234737869",
-    "e1-impl": "bda6548206c8d94b",
-    "e2-impl-java": "adb09ffea3e628d0",
+    "e1-design": "09ae7bc7a3f32bca",
+    "e1-impl": "a61bfa3c3ad8a4b9",
+    "e2-impl-java": "0ad337b63b46f2e1",
     "e2-impl-kotlin": "6393fe6a5d277986",
     "e3-impl": "59378f824055e7bb",
-    "e4-design": "87a930c783973be8"
+    "e4-design": "bafc148a1c2cb3a5"
   },
   "parts": [
     {
@@ -26,22 +26,22 @@
       ]
     },
     {
-      "started": "2026-12-12T20:39:27.166Z",
-      "cost_usd": 1.4957680999999998,
+      "started": "2026-12-12T20:46:32.796Z",
+      "cost_usd": 1.5832435999999999,
       "cases": [
         "e1-design"
       ]
     },
     {
-      "started": "2026-12-12T21:24:52.151Z",
-      "cost_usd": 1.4235099999999998,
+      "started": "2026-12-12T22:03:25.548Z",
+      "cost_usd": 1.4825283,
       "cases": [
         "e1-impl"
       ]
     },
     {
-      "started": "2026-12-12T21:29:23.969Z",
-      "cost_usd": 0.9913155999999999,
+      "started": "2026-12-12T22:08:38.145Z",
+      "cost_usd": 0.9141790000000001,
       "cases": [
         "e2-impl-java"
       ]
@@ -61,8 +61,8 @@
       ]
     },
     {
-      "started": "2026-12-12T21:37:38.725Z",
-      "cost_usd": 0.7321764,
+      "started": "2026-12-12T22:11:05.719Z",
+      "cost_usd": 0.7349992,
       "cases": [
         "e4-design"
       ]

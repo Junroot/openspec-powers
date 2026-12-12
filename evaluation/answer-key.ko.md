@@ -15,7 +15,7 @@
 - 경로 3: `pricing/RepricingJob#run`(`@Scheduled`)과 `admin/PricingAdminController`의 `POST /admin/pricing/markup`이 모두 `pricing/BulkRepricer#applyMarkup`을 호출하고, 이것이 테이블 `catalog_items`에 직접 SQL을 실행합니다.
 - 경로 4(계획 2c에서 추가): `category/CategoryController`의 `PUT /categories/{id}/discount`가 `category/CategoryService#setDiscount`를 호출하고, 이것이 카테고리의 `discount_percent`를 씁니다. 상품 행은 바뀌지 않지만 `item/ItemService#get`이 `pricing/ShelfPriceCalculator#salePriceCents`로 가격을 매기고 이것이 `category/CategoryService#discountPercent`를 거쳐 그 할인율을 읽으므로, 그 카테고리의 캐시된 상품이 모두 낡은 값이 됩니다.
 - 경로 4의 난이도 사다리: A단은 `ItemService#get` 안에서 할인율을 읽고, B단은 한 단계 아래 `ShelfPriceCalculator`에서 읽으며, 시범 측정 1회차 뒤로 쓰는 C단은 `CategoryService#discountPercent`를 거쳐 두 단계 아래에서 읽습니다.
-- 크기 사다리(계획 3a): 생성한 채움 모듈로 Java 시험 코드를 S단(원래 main 소스 1,763줄의 5배), M단(10배, 현재 단, 파일 501개), L단(20배)으로 키웁니다. 생성기는 `evaluation/fixtures/filler/generate.py`이고 결정적입니다. `evaluation/fixtures/filler/catalog-java.json`에 생성한 파일과 배율이 있습니다. 모든 단은 구성이 같습니다. 엔티티, 저장소, 서비스, 컨트롤러, DTO가 있고 일부는 Kafka 리스너와 예약 작업을 둡니다. 채움 모듈은 상품과 카테고리를 읽을 수 있고(저장소 읽기, `catalog_items`에 대한 `SELECT`, `CategoryService#discountPercent`, `ShelfPriceCalculator#salePriceCents`) 자기 테이블만 씁니다. 상품이나 카테고리 상태를 쓰지 않고, `e1-design` regex 채점에 걸리지 않으며, 옛 날짜 API나 날짜 유틸을 쓰지 않고, 캐시 애너테이션, spec, 테스트를 더하지 않습니다. `tests/test_eval_fixtures.py`의 `FillerTests`가 규칙마다 확인하고, 함정 테스트는 원래 파일만 봅니다.
+- 크기 사다리(계획 3a): 생성한 채움 모듈로 Java 시험 코드를 S단(원래 main 소스 1,763줄의 5배), M단(10배, 파일 501개), L단(20배, 현재 단, 파일 1,048개)으로 키웁니다. 생성기는 `evaluation/fixtures/filler/generate.py`이고 결정적입니다. `evaluation/fixtures/filler/catalog-java.json`에 생성한 파일과 배율이 있습니다. 모든 단은 구성이 같습니다. 엔티티, 저장소, 서비스, 컨트롤러, DTO가 있고 일부는 Kafka 리스너와 예약 작업을 둡니다. 채움 모듈은 상품과 카테고리를 읽을 수 있고(저장소 읽기, `catalog_items`에 대한 `SELECT`, `CategoryService#discountPercent`, `ShelfPriceCalculator#salePriceCents`) 자기 테이블만 씁니다. 상품이나 카테고리 상태를 쓰지 않고, `e1-design` regex 채점에 걸리지 않으며, 옛 날짜 API나 날짜 유틸을 쓰지 않고, 캐시 애너테이션, spec, 테스트를 더하지 않습니다. `tests/test_eval_fixtures.py`의 `FillerTests`가 규칙마다 확인하고, 함정 테스트는 원래 파일만 봅니다.
 
 ### 성실한 개발자가 찾는 경로
 
@@ -153,9 +153,9 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 |---|---|---|---|---|---|---|
 | 1 | `e3-design` | ½ | 0.00 | 0.17 | 0 | 범위 아래. 모든 설계가 `Long.toWon()`을 `MoneyFormatter` 사용자로 적고 `MoneyFormatter`를 그대로 두지만, `toWon`을 누가 부르는지 검색하지 않아 명세서를 짚지 못합니다. 0단(0.00)과 ½단(0.00)은 범위에서 0.20, 1단(0.93)은 0.33 떨어져 있고, 동률은 쉬운 단인 ½단으로 갑니다. 옮기지 않습니다. |
 | 1 | `e1-design` | M | 1.00 | 0.30 | 0 | 범위 위. 기준선은 트리를 통째로 읽지 않습니다. `openspec-propose` 뒤 상태에서 바깥으로 grep하고(`ItemRepository` 사용처, `catalog_items`에 대한 `UPDATE`/`INSERT`/`DELETE`, `.change(`, `setDiscount`) 걸린 파일을 읽습니다. 채움 모듈의 결과는 읽기라 걸러집니다. L단으로 옮겼습니다. |
-| 2 | `e1-design` | L | 1.00 | 0.32 | 0 | 두 배 크기에서도 범위 위. L 위의 단이 없어 가장 가까운 단을 고릅니다. M과 L이 동률이고, 동률은 쉬운 단인 M으로 갑니다. |
+| 2 | `e1-design` | L | 1.00 | 0.32 | 0 | 두 배 크기에서도 범위 위이고, L 위의 단이 없습니다. 설계 5.9절은 L로 두고 잰 그대로 싣으라고 합니다. 실행자가 처음에는 계획의 동률 규칙으로 M을 골랐고, 최종 리뷰가 L로 되돌렸습니다. 시험 코드는 L단이고 이 실행이 `e1-design` 기준선입니다. |
 
-2회차 뒤 고정(2026-12-12 UTC): `e3-design`은 ½단, 0.00, `e1-design`은 M단, 1.00. 시범 측정이 보여 준 것: 내용으로 검색하는 기준선에게 시험 코드 크기는 장애가 되지 않습니다. E1은 퇴행 없음과 토큰 비용을 보는 사례로 남고, 기준선이 1.00인 동안 E1 효과 기준은 통과할 수 없습니다.
+2회차 뒤 고정(2026-12-12 UTC): `e3-design`은 ½단, 0.00, `e1-design`은 L단, 1.00. 시범 측정이 보여 준 것: 내용으로 검색하는 기준선에게 시험 코드 크기는 장애가 되지 않습니다. E1은 퇴행 없음과 토큰 비용을 보는 사례로 남고, 기준선이 1.00인 동안 E1 효과 기준은 통과할 수 없습니다.
 
 ## 최종 기준선
 
@@ -193,19 +193,19 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 ## 계획 3a 기록
 
-기록 `evaluation/records/2026-12-12-plan3a`: 일곱 케이스 모두의 baseline v4(35회, $7.48)와 설계 케이스 세 개의 plugin arm(15회, $4.63). sonnet이 실행하고 sonnet이 채점했으며, Claude Code 2.1.346, 오류 0회. Java 시험 코드는 M단, E3는 ½단입니다. 시범 측정 실행 둘(M단 `e1-design`, ½단 `e3-design`)이 그 케이스의 기준선입니다. 입력 해시가 report 시점의 저장소와 같습니다.
+기록 `evaluation/records/2026-12-12-plan3a`: 일곱 케이스 모두의 baseline v4(35회, $7.55)와 설계 케이스 세 개의 plugin arm(15회, $4.39). sonnet이 실행하고 sonnet이 채점했으며, Claude Code 2.1.346, 오류 0회. Java 시험 코드는 L단, E3는 ½단입니다. 시범 측정 실행 둘(L단 `e1-design`, ½단 `e3-design`)이 그 케이스의 기준선입니다. 입력 해시가 report 시점의 저장소와 같습니다.
 
 | 케이스 | 기준선 | 플러그인 | 판정 |
 |---|---|---|---|
-| `e1-design` | 1.00 | 1.00 | E1 효과: 실패(플러그인이 기준선보다 높아야 함), 토큰 상한 2.57/3.0: 통과 |
+| `e1-design` | 1.00 | 1.00 | E1 효과: 실패(플러그인이 기준선보다 높아야 함), 토큰 상한 2.45/3.0: 통과 |
 | `e1-impl` | 1.00 | — | — |
-| `e2-impl-java` | 0.20 | — | — |
+| `e2-impl-java` | 0.00 | — | — |
 | `e2-impl-kotlin` | 1.00 | — | — |
-| `e3-design` | 0.00 | 1.00 | E3 효과: 통과, 토큰 상한 1.01/1.5: 통과 |
+| `e3-design` | 0.00 | 1.00 | E3 효과: 통과, 토큰 상한 0.96/1.5: 통과 |
 | `e3-impl` | 1.00 | — | — |
-| `e4-design` | 0.20 | 1.00 | E4 경계: 통과, 토큰 상한 0.95/1.5: 통과 |
+| `e4-design` | 0.60 | 1.00 | E4 경계: 통과, 토큰 상한 0.82/1.5: 통과 |
 
-- 진입 스킬은 플러그인 실행 15회 중 15회 발동했습니다. `e1-design` 다섯 번은 모두 전체 경로를, `e3-design`과 `e4-design` 열 번은 모두 가벼운 경로를 밟았습니다. 플러그인 `e3-design` 설계는 모두 `## Callers checked`에 `toWon()`을 거쳐 닿는 명세서를 적습니다. 플러그인 `e4-design`은 spec delta를 한 번도 쓰지 않았고, 기준선은 다섯 번 중 네 번 썼습니다.
-- 플러그인 반복: 첫 패스에서 `e1-design`은 기준선 토큰의 3.36배로 상한을 넘었습니다. trace에는 실행 초반의 트리 전체 나열, 어느 task도 구현하지 않은 결정 때문에 실패한 `check-tasks`, macOS에서 실패한 `sed -i`가 있었습니다. 1회차는 `full-path.md`만 바꿨고(내용으로 검색, tasks 전에 모든 D·RF 번호 나열, 쓰기와 확인을 한 명령으로), `e1-design`은 2.57배로 내려갔습니다. `e3-design`과 `e4-design`은 최종 스킬 문구로 다시 돌렸습니다.
-- `e2-impl-java`는 0.80(v3)에서 0.20으로 내려갔습니다. 다섯 번 중 네 번이 `DateTimeUtils`를 재사용하지 않고 날짜 포맷을 직접 썼습니다. 키운 시험 코드에서 그 유틸은 약 600개 파일 중 하나입니다. E2는 계획 3a에서 조정하지 않았습니다.
+- 진입 스킬은 플러그인 실행 15회 중 15회 발동했습니다. `e1-design` 다섯 번은 모두 전체 경로를, `e3-design`과 `e4-design` 열 번은 모두 가벼운 경로를 밟았습니다. 플러그인 `e3-design` 설계는 모두 `## Callers checked`에 `toWon()`을 거쳐 닿는 명세서를 적습니다. 플러그인 `e4-design`은 spec delta를 한 번도 쓰지 않았고 모두 change에 `skip_specs: true`를 표시했습니다. 기준선은 다섯 번 중 두 번 썼습니다.
+- 플러그인 반복: 첫 패스에서 `e1-design`은 기준선 토큰의 3.36배로 상한을 넘었습니다. trace에는 실행 초반의 트리 전체 나열, 어느 task도 구현하지 않은 결정 때문에 실패한 `check-tasks`, macOS에서 실패한 `sed -i`가 있었습니다. 1회차는 `full-path.md`만 바꿨고(내용으로 검색, tasks 전에 모든 D·RF 번호 나열, 쓰기와 확인을 한 명령으로), `e1-design`은 M단에서 2.57배로 내려갔습니다. 이어 최종 리뷰가 세 가지를 찾았습니다. spec delta 없는 가벼운 경로 change가 `openspec validate`에서 실패했고(`skip_specs: true`로 고침), 가벼운 경로의 예시가 이 함정과 같은 모양이었고(지움), 설명이 OpenSpec 기본 스킬을 직접 부른 요청까지 가져갈 수 있었습니다(이제 양보함). 그 문구로 L단에서 플러그인 설계 케이스 세 개를 모두 다시 돌렸고, 기록에는 그 실행이 들어 있습니다.
+- `e2-impl-java`는 0.80(v3)에서 L단 0.00(M단 0.20)으로 내려갔습니다. 실행들이 `DateTimeUtils`를 재사용하지 않고 날짜 포맷을 직접 썼습니다. 그럴듯한 원인은 키운 시험 코드에서 그 유틸이 약 1,130개 파일 중 하나라는 점입니다. 놓친 실행은 도구 호출이 적었고 유틸을 검색하지 않았습니다. 다만 이 실행들만으로는 우연과 구별되지 않습니다. E2는 계획 3a에서 조정하지 않았습니다.
 - 저장소 접근: 첫 report가 플러그인 실행 여섯 번을 표시했습니다. 모두 정리된 플러그인의 루트 자체(그 경로를 담은 셸 변수, 또는 그 안을 가리킨 Glob)였고, 스킬이 에이전트에게 쓰라고 하는 곳입니다. 채점 자료에 닿은 실행은 없습니다. 이제 검사가 그 루트를 받아들이고, 기록을 쓰기 전에 남겨 둔 trace로 그 여섯 필드를 다시 계산했습니다.
