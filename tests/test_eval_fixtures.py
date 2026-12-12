@@ -198,6 +198,11 @@ class FixtureTests(unittest.TestCase):
                      "datetimeutils", "moneyformatter", "towon"):
             self.assertNotIn(word, config)
 
+    def test_no_hints_in_java_order_spec(self):
+        spec = (JAVA / "openspec" / "specs" / "order-api" / "spec.md").read_text().lower()
+        for word in ("invoice", "statement", "towon", "moneyformatter", "datetimeutils", "shipping"):
+            self.assertNotIn(word, spec)
+
     def test_no_hints_in_kotlin_order_spec(self):
         spec = (KOTLIN / "openspec" / "specs" / "order-api" / "spec.md").read_text().lower()
         for word in ("invoice", "statement", "towon", "moneyformatter", "datetimeutils", "shipping"):

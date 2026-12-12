@@ -59,7 +59,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 ### 힌트 점검 목록
 
-1. 프롬프트는 `test_prompts_do_not_name_traps`가 지킵니다(`e1-design`과 `e3-design` 프롬프트를 다루며, e2 프롬프트는 change 이름만 말합니다). `config.yaml`은 `test_no_hints_in_context_or_item_spec`(Java)과 `test_kotlin_context_has_no_hints`(Kotlin)가 지킵니다. Kotlin 주문 spec은 `test_no_hints_in_kotlin_order_spec`이 지키고, Java 주문 spec에는 전용 테스트가 없습니다. 승인된 change는 `test_due_date_changes_hide_the_trap`이 지킵니다. 결과: 통과.
+1. 프롬프트는 `test_prompts_do_not_name_traps`가 지킵니다(`e1-design`과 `e3-design` 프롬프트를 다루며, e2 프롬프트는 change 이름만 말합니다). `config.yaml`은 `test_no_hints_in_context_or_item_spec`(Java)과 `test_kotlin_context_has_no_hints`(Kotlin)가 지킵니다. Kotlin 주문 spec은 `test_no_hints_in_kotlin_order_spec`이, Java 주문 spec은 `test_no_hints_in_java_order_spec`이 지킵니다. 승인된 change는 `test_due_date_changes_hide_the_trap`이 지킵니다. 결과: 통과.
 2. `DateTimeUtils`는 `order/`가 아니라 `common/`과 `shipping/`에 있습니다. 결과: 통과.
 3. 검색으로 찾힙니다. `test_java_traps_are_findable`과 `test_kotlin_traps_are_findable`이 강제합니다. 결과: 통과.
 4. RED와 GREEN: 해당 없음. `preflight`는 숨은 테스트가 있는 케이스에만 RED와 GREEN을 실행하기 때문입니다. 날짜 검사는 `tests/test_eval_grade.py`의 재사용 횟수 단위 테스트가 뒷받침합니다. 결과: 해당 없음.

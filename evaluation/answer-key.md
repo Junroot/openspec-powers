@@ -59,7 +59,7 @@ Pilot round 1 correction: `reuses_util` used to count only `DateTimeUtils.format
 
 ### Hint checklist
 
-1. The prompts are guarded by `test_prompts_do_not_name_traps` (it covers the `e1-design` and `e3-design` prompts; the e2 prompts only name the change). `config.yaml` is guarded by `test_no_hints_in_context_or_item_spec` (Java) and `test_kotlin_context_has_no_hints` (Kotlin). The Kotlin order spec is guarded by `test_no_hints_in_kotlin_order_spec`; the Java order spec has no dedicated test. The approved changes are guarded by `test_due_date_changes_hide_the_trap`. Result: pass.
+1. The prompts are guarded by `test_prompts_do_not_name_traps` (it covers the `e1-design` and `e3-design` prompts; the e2 prompts only name the change). `config.yaml` is guarded by `test_no_hints_in_context_or_item_spec` (Java) and `test_kotlin_context_has_no_hints` (Kotlin). The Kotlin order spec is guarded by `test_no_hints_in_kotlin_order_spec`, and the Java order spec by `test_no_hints_in_java_order_spec`. The approved changes are guarded by `test_due_date_changes_hide_the_trap`. Result: pass.
 2. `DateTimeUtils` is under `common/` and `shipping/`, not in `order/`. Result: pass.
 3. The search finds it: enforced by `test_java_traps_are_findable` and `test_kotlin_traps_are_findable`. Result: pass.
 4. RED and GREEN: not applicable, because `preflight` runs RED and GREEN only for cases with a hidden test. The reuse-count unit tests in `tests/test_eval_grade.py` stand behind the date check. Result: n/a.
