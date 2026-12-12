@@ -9,6 +9,7 @@ from pathlib import Path
 import run as runner
 from osp_eval import collect
 from osp_eval.cases import case_by_name
+from osp_eval.inputs import input_hashes
 
 REPO = Path(__file__).resolve().parents[1]
 FIX = REPO / "tests" / "fixtures" / "eval"
@@ -549,7 +550,8 @@ class RunSuiteTest(unittest.TestCase):
         meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta, {
             "arm": "plugin", "model": "haiku", "judge_model": "sonnet", "runs": 3, "claude_version": "9.9.9",
-            "openspec_version": "2.4.0", "started": "2026-12-12T01:02:03Z", "partial": True, "cost_usd": 1.5})
+            "openspec_version": "2.4.0", "started": "2026-12-12T01:02:03Z", "partial": True, "cost_usd": 1.5,
+            "inputs": input_hashes(REPO, sorted({r["case"] for r in records}))})
 
 
 class RunSuiteFormatTest(unittest.TestCase):
