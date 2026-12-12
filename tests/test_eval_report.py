@@ -119,6 +119,21 @@ class RenderTests(unittest.TestCase):
         self.assertNotEqual(en[0], ko[0])
         self.assertRegex("".join(ko), "[가-힣]")
 
+    def test_repo_access_line_only_when_flagged(self):
+        flagged = [dict(r) for r in self.records]
+        flagged[0]["repo_access"] = ["Read evaluation/answer-key.md"]
+        flagged[7]["repo_access"] = ["Grep path outside sandbox"]
+        flagged[7]["index"] = 3
+        clean = report.render(self.summary, self.verdicts, self.metas, "en", records=self.records)
+        self.assertNotIn("Repo access", clean)
+        self.assertEqual(clean, report.render(self.summary, self.verdicts, self.metas, "en"))
+        en = report.render(self.summary, self.verdicts, self.metas, "en", records=flagged)
+        ko = report.render(self.summary, self.verdicts, self.metas, "ko", records=flagged)
+        self.assertIn("Repo access flagged in 2 runs: e1-design run 0 (plugin), e1-design run 3 (baseline).", en)
+        self.assertIn("저장소 접근이 표시된 실행 2회: e1-design run 0 (plugin), e1-design run 3 (baseline).", ko)
+        lines = en.splitlines()
+        self.assertTrue(lines[lines.index("- Runs per case: 5") + 2].startswith("Repo access"))
+
     def test_header_and_criteria(self):
         text = report.render(self.summary, self.verdicts, self.metas, "en")
         for needle in ("2026-12-12", "2.1.346", "2.4.0", "sonnet", "E1 effect", "E1 fidelity", "Token cap (e1-design)"):

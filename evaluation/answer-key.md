@@ -2,7 +2,7 @@
 
 [English](answer-key.md) | [한국어](answer-key.ko.md)
 
-This file records each trap in the eval fixtures, the search a careful engineer would use to find it, and how it is graded. It lives under `evaluation/`, which no run can read: the plugin arm loads a staged copy without `evaluation/`, and the baseline arm loads only `openspec-skills`.
+This file records each trap in the eval fixtures, the search a careful engineer would use to find it, and how it is graded. It lives under `evaluation/`, which runs are not given: the workspace is a fixture copy, and the plugin arm loads a staged copy without `evaluation/` or `docs/`. The OS sandbox does not confine Read, Grep and Glob, so isolation is checked, not enforced: any tool call that reaches the repo outside the staged plugin, or names grading material, is flagged in the record's `repo_access` field. 0 of 66 runs in Plan 2b were flagged.
 
 Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 

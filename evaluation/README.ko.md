@@ -14,7 +14,9 @@
 - `baseline`은 `openspec-skills`라는 플러그인으로 감싼 OpenSpec 자체 스킬만 로드합니다.
 - `plugin`은 `openspec-skills`에 이 플러그인의 깨끗한 사본을 더해 로드합니다. `run`과 `preflight`가 사본을
   `evaluation/out/openspec-powers/`에 매번 새로 만들며, `.claude-plugin/`, `hooks/`, `scripts/`, `skills/`,
-  `templates/`, `LICENSE`, `NOTICE.md`만 담습니다. 그래서 에이전트는 `docs/`, `evaluation/`, 테스트를 읽을 수 없습니다.
+  `templates/`, `LICENSE`, `NOTICE.md`만 담습니다. 실행에는 `docs/`, `evaluation/`, 테스트를 주지 않습니다.
+  작업 공간은 픽스처 사본이고, plugin arm은 이 정리된 사본만 로드합니다. OS 샌드박스는 Read, Grep, Glob 도구를
+  가두지 못하므로 이 조건은 강제하지 않고 실행 뒤에 확인합니다. 저장소 접근 절을 보세요.
 
 각 arm은 별도의 단일 arm suite이며 `claude plugin eval --ablation none`으로 실행합니다. `run`으로 arm을
 하나씩 차례로 실행한 뒤, `report`로 두 arm을 spec 6.9 기준에 따라 비교합니다.
@@ -96,6 +98,15 @@ attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`
 
 케이스는 변별 케이스(`e1-design`, `e2-impl-java`, `e2-impl-kotlin`, `e3-design`)에서 baseline 적발률이
 0.2~0.6이 되도록 설계합니다. 함정, 찾는 방법, 파일럿 기록은 [answer-key.ko.md](answer-key.ko.md)에 있습니다.
+
+## 저장소 접근
+
+실행 trace의 모든 도구 호출을 검사합니다. 정리된 플러그인 밖의 저장소에 닿거나 채점 자료(`answer-key`,
+`hidden-tests`, `solution.patch`, `evaluation/cases`)를 가리키는 호출은 기록의 `repo_access` 필드에 남고, `run`이
+stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...`를 출력합니다. 이 경고가 뜨면
+해당 실행의 trace와 작업 공간을 살펴본 뒤, 그 실행을 버리고 케이스를 다시 실행한 다음 기록하세요. 계획 2b에서는
+66회 가운데 0회가 표시되었습니다. `repo_access`가 비어 있지 않은 기록이 있으면 `report`가 요약에
+`저장소 접근이 표시된 실행 N회: ...` 줄을 추가합니다.
 
 ## 비용
 

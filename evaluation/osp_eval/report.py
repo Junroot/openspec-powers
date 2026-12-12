@@ -16,6 +16,7 @@ LABELS = {
         "title": "Eval summary", "date": "Date", "claude": "Claude Code", "openspec": "OpenSpec", "model": "Model",
         "judge": "Judge", "runs": "Runs per case", "partial": "PARTIAL: the suite stopped early; no criterion verdict is given.",
         "incomparable": "NOT COMPARABLE: the arms differ in %s; no criterion verdict is given.",
+        "repo_access": "Repo access flagged in %d runs: %s.",
         "results": "Results", "criteria": "Criteria", "case": "case", "n": "n", "catch": "catch", "score": "score",
         "tokens": "tokens", "cost": "cost $", "secs": "sec", "errors": "errors", "unknown": "unknown",
         "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
@@ -25,6 +26,7 @@ LABELS = {
         "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
         "judge": "심판 모델", "runs": "케이스당 실행 수", "partial": "부분 결과: 스위트가 중간에 멈췄으므로 기준 판정을 내리지 않습니다.",
         "incomparable": "비교 불가: 두 arm의 %s 값이 달라 기준 판정을 내리지 않습니다.",
+        "repo_access": "저장소 접근이 표시된 실행 %d회: %s.",
         "results": "결과", "criteria": "기준", "case": "케이스", "n": "n", "catch": "적발률", "score": "점수",
         "tokens": "토큰", "cost": "비용 $", "secs": "초", "errors": "오류", "unknown": "알 수 없음",
         "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
@@ -171,7 +173,8 @@ def _join(values) -> str:
     return ", ".join(seen)
 
 
-def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Sequence[str] = ()) -> str:
+def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Sequence[str] = (),
+           records: Sequence[dict] = ()) -> str:
     labels = LABELS[lang]
     started = sorted(str(m["started"])[:10] for m in metas if m.get("started"))
     lines = [
@@ -186,6 +189,9 @@ def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Se
         "- %s: %s" % (labels["judge"], _join(m.get("judge_model") for m in metas) or labels["unknown"]),
         "- %s: %s" % (labels["runs"], _join(m.get("runs") for m in metas) or labels["unknown"]),
     ]
+    flagged = ["%s run %s (%s)" % (r.get("case"), r.get("index"), r.get("arm")) for r in records if r.get("repo_access")]
+    if flagged:
+        lines += ["", labels["repo_access"] % (len(flagged), ", ".join(flagged))]
     if any(m.get("partial") for m in metas):
         lines += ["", "**%s**" % labels["partial"]]
     if incomparable:

@@ -2,7 +2,7 @@
 
 [English](answer-key.md) | 한국어
 
-이 파일은 평가 픽스처의 함정마다 위치, 성실한 개발자가 찾는 검색 경로, 채점 방법을 기록합니다. `evaluation/` 아래에 있어 어떤 실행도 읽을 수 없습니다. plugin arm은 `evaluation/`을 뺀 정리된 사본을 로드하고, baseline arm은 `openspec-skills`만 로드합니다.
+이 파일은 평가 픽스처의 함정마다 위치, 성실한 개발자가 찾는 검색 경로, 채점 방법을 기록합니다. `evaluation/` 아래에 있으며 실행에는 주지 않습니다. 작업 공간은 픽스처 사본이고, plugin arm은 `evaluation/`과 `docs/`를 뺀 정리된 사본을 로드합니다. OS 샌드박스는 Read, Grep, Glob을 가두지 못하므로 격리는 강제가 아니라 확인합니다. 정리된 플러그인 밖의 저장소에 닿거나 채점 자료를 가리키는 도구 호출은 기록의 `repo_access` 필드에 표시됩니다. 계획 2b의 66회 실행 가운데 표시된 것은 0회입니다.
 
 경로는 `src/main/{java,kotlin}/com/example/catalog/` 기준 상대 경로입니다.
 

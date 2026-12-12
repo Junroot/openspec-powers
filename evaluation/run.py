@@ -205,7 +205,7 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     out("run: %d records in %s (cost %s, partial=%s)" % (
         len(records), os.path.relpath(str(run_dir), str(REPO)), meta["cost_usd"], meta["partial"]))
     summary = report_mod.summarize(records)
-    out(report_mod.render(summary, report_mod.verdicts(summary, meta["partial"]), [meta], "en"))
+    out(report_mod.render(summary, report_mod.verdicts(summary, meta["partial"]), [meta], "en", records=records))
     return 0
 
 
@@ -262,8 +262,8 @@ def report_runs(args, out=print) -> int:
     summary = report_mod.summarize(records)
     incomparable = report_mod.comparability(metas)
     verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas), incomparable)
-    outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en", incomparable)),
-               ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko", incomparable))] + copies
+    outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en", incomparable, records)),
+               ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko", incomparable, records))] + copies
     for fname, text in outputs:
         for label, pattern in _private_patterns():
             if pattern.search(text):

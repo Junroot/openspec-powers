@@ -14,7 +14,10 @@ Two arms run the same seven cases (`e1-design`, `e1-impl`, `e2-impl-java`, `e2-i
 - `baseline` loads only OpenSpec's own skills, wrapped as a plugin named `openspec-skills`.
 - `plugin` loads `openspec-skills` plus a clean copy of this plugin. `run` and `preflight` stage the copy
   fresh in `evaluation/out/openspec-powers/` with only `.claude-plugin/`, `hooks/`, `scripts/`, `skills/`,
-  `templates/`, `LICENSE` and `NOTICE.md`, so the agent cannot read `docs/`, `evaluation/` or the tests.
+  `templates/`, `LICENSE` and `NOTICE.md`. Runs are not given `docs/`, `evaluation/` or the tests: the
+  workspace is a fixture copy, and the plugin arm loads only that staged copy. The OS sandbox does not
+  confine the Read, Grep and Glob tools, so this is checked after the fact, not enforced; see the Repo
+  access section.
 
 Each arm is a separate single-arm suite, run with `claude plugin eval --ablation none`. Run the
 arms one after the other with `run`, then compare them with `report` against the spec 6.9 criteria:
@@ -99,6 +102,15 @@ path, `/Users/`, `/home/`, `/private/`, `/tmp/`, `/var/folders/` or an email-lik
 The cases aim at a baseline catch rate of 0.2 to 0.6 on the discriminating cases (`e1-design`,
 `e2-impl-java`, `e2-impl-kotlin`, `e3-design`). The traps, how to find them and the pilot log are in
 [answer-key.md](answer-key.md).
+
+## Repo access
+
+Every tool call in a run's trace is checked. One that reaches the repository outside the staged plugin, or
+names grading material (`answer-key`, `hidden-tests`, `solution.patch`, `evaluation/cases`), is listed in the
+record's `repo_access` field, and `run` prints `WARNING: <case> run <index> touched the repo outside its
+sandbox: ...` to stderr. When it fires, inspect that run's trace and workspace, then discard the run and
+rerun the case before recording. In Plan 2b, 0 of 66 runs were flagged. `report` adds a line
+`Repo access flagged in N runs: ...` to the summary when any record has a non-empty `repo_access`.
 
 ## Cost
 
