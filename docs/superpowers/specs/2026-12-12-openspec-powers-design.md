@@ -48,7 +48,8 @@ OpenSpec 의 명세 주도 개발(SDD) 흐름 위에 Superpowers 의 작업 규�
 
 ## 4. 제약
 
-- OpenSpec CLI 2.4 이상(preset, lifecycle actions, `operations.*.guidance` 필요). 스키마 기능은 OpenSpec 쪽에서 아직 experimental 이다.
+- OpenSpec CLI 2.4 이상. v1 은 프로젝트 스키마가 기본 `spec-driven` 인 프로젝트를 대상으로 한다.
+- **개인 사용이 기본이다.** 팀이 이 플러그인을 쓰지 않는 저장소에서도 한 사람이 혼자 쓸 수 있어야 한다. 플러그인은 공유 저장소에 자기 파일(스키마, 설정, `.gitignore` 변경)을 남기지 않고, 플러그인으로 만든 change 는 플러그인 없는 팀원이 OpenSpec 기본 스킬로 그대로 이어받을 수 있어야 한다.
 - OpenSpec 의 `status` 는 파일 존재만 본다. 산출물 사이의 게이트는 "파일이 있으면 통과"로만 표현된다.
 - OpenSpec 의 `context`, `rules`, `operations.*.guidance` 는 참고용 조언이며 강제되지 않는다(공식 문서 명시).
 - Superpowers 는 MIT 라이선스다. 기법과 문구를 옮길 때 출처를 밝힌다.
@@ -59,7 +60,7 @@ OpenSpec 의 명세 주도 개발(SDD) 흐름 위에 Superpowers 의 작업 규�
 | 안 | 내용 | 판단 |
 |---|---|---|
 | A. 스키마 브리지 | 커스텀 스키마만 만들고 지침에서 Superpowers 스킬을 이름으로 부른다(superspec 등 기존 방식) | 기각. 지침은 강제되지 않고([^bridge-schema-prompt] "A schema is a prompt, not a hook"), 두 원본 버전 변화에 깨지며([^bridge-drift]), Superpowers 의 세션 시작 강제 호출 때문에 가벼운 경로를 만들기 어렵다 |
-| **B. 자체 플러그인 + OpenSpec preset** | 한 저장소에서 Claude Code 플러그인(스킬, 서브에이전트 지시서, 훅, 스크립트)과 OpenSpec preset(스키마, 설정)을 함께 배포한다. Superpowers 기법은 필요한 만큼 흡수한다 | **채택.** 강제 장치(스크립트, 산출물 게이트, 훅)를 직접 쥐고, 진입점이 하나이며, 버전을 스스로 관리하고, `claude plugin eval` 의 with/without 비교와 맞는다 |
+| **B. 자체 플러그인 (spec-driven 위에서 동작)** | Claude Code 플러그인(스킬, 서브에이전트 지시서, 훅, 스크립트)을 배포하고, change 는 프로젝트의 `spec-driven` 스키마로 만든다. Superpowers 기법은 필요한 만큼 흡수한다 | **채택.** 강제 장치(스크립트, 산출물 게이트, 훅)를 직접 쥐고, 진입점이 하나이며, 버전을 스스로 관리하고, `claude plugin eval` 의 with/without 비교와 맞는다 |
 | C. 설계만 자체, 구현은 Superpowers | 설계 단계는 자체 스킬, 구현은 Superpowers 의 subagent-driven-development 에 위임 | 기각. tasks.md 를 Superpowers 계획 형식에 묶어야 해 그 형식 변경에 깨지고, 구현 단계의 강제력·무게 문제와 세션 시작 훅 충돌을 그대로 물려받는다 |
 
 B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야 함)은 v1 에서 구현 단계를 최소한으로 옮겨 줄인다(6.5).
@@ -68,20 +69,22 @@ B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야
 
 ### 6.1 배포 형태
 
-하나의 GitHub 저장소에 두 가지를 담는다.
+하나의 GitHub 저장소에 **Claude Code 플러그인** 하나를 담는다: 스킬, 서브에이전트 지시서(프롬프트 파일), 훅, 검증 스크립트, 그리고 스킬이 쓰는 문서 템플릿(design.md·tasks.md 의 추가 절).
 
-- **Claude Code 플러그인:** 스킬, 서브에이전트 지시서(프롬프트 파일), 훅, 검증 스크립트.
-- **OpenSpec 스키마:** 산출물 구성과 템플릿. 설정 스킬이 사용자 프로젝트의 `openspec/schemas/` 에 복사하고, 사용자는 이를 커밋한다(프로젝트 로컬 스키마). 저장소는 OpenSpec preset 형식(`presets/`, `schemas/`)도 갖춰 두어, 팀 전체 기본으로 쓰고 싶은 팀은 `openspec preset add` 로 연결할 수 있게 한다(선택).
-  - 구현 계획 단계에서 확인한 사실: OpenSpec 2.4 에서 preset 을 연결하면 그 프로젝트의 **모든 새 change 가 preset 스키마를 기본으로** 쓴다. 그래서 기본 설치 방식은 preset 연결이 아니라 프로젝트 로컬 스키마 복사 + change 단위 `--schema` 지정이다(6.2 의 결정을 지키기 위함).
+- **OpenSpec 스키마를 배포하지 않는다.** change 는 프로젝트의 `spec-driven` 스키마로 만들고, 이 플러그인의 내용은 spec-driven 산출물 안에 담는다: 영향 지도·재사용 지도·결정 번호·위험 상황 목록은 design.md 의 절로, 결정 번호 표시는 tasks.md 항목 문구 끝의 `(implements: D1)` 로. 이렇게 만든 change 는 `openspec validate --strict` 를 통과하고, 플러그인 없는 팀원에게는 보통의 OpenSpec change 다.
+- **플러그인 상태는 개인 영역에 둔다.** 현재 change 표시와 설계 승인 기록은 프로젝트의 `.openspec-powers/` 에 두고, 공유 `.gitignore` 대신 개인용 `.git/info/exclude` 로 git 에서 제외한다.
+- 구현 계획 단계에서 확인한 사실과 그에 따른 변경:
+  - 처음 설계는 커스텀 스키마(preset 또는 프로젝트 로컬 스키마)였다. 그러나 커스텀 스키마로 만든 change 는 `.openspec.yaml` 에 그 스키마 이름이 적혀, 스키마가 없는 팀원이 열면 `Unknown schema` 오류로 작업을 이어갈 수 없다. preset 을 연결하면 프로젝트의 모든 새 change 가 그 스키마를 기본으로 쓴다. 둘 다 개인 사용과 맞지 않아 spec-driven 위에서 동작하는 방식으로 바꿨다.
+  - 팀 전체가 쓰기로 한 경우를 위한 커스텀 스키마(OpenSpec 수준 게이트 포함)는 이후 선택 기능으로 남긴다.
 
-사용자 설치물: OpenSpec CLI + 이 플러그인. 플러그인의 설정 스킬이 스키마 설치와 점검(OpenSpec 버전, 서브에이전트 가능 여부, Superpowers 공존 상태)을 안내한다.
+사용자 설치물: OpenSpec CLI + 이 플러그인. 플러그인의 설정 스킬이 점검(OpenSpec 버전, 프로젝트 스키마가 spec-driven 인지, 서브에이전트 가능 여부, Superpowers 공존 상태)과 개인 상태 폴더 제외 설정을 안내한다. 공유 저장소에 커밋할 것은 없다.
 
 ### 6.2 OpenSpec 기본 스킬과의 관계
 
 - 사용자가 부르는 진입점은 이 플러그인의 스킬 하나다. 경로(전체/가벼운)를 고르고 단계를 순서대로 진행한다.
-- OpenSpec 기본 스킬 중 **archive, sync, bulk-archive, explore 는 그대로 쓴다.** propose, apply, verify 의 역할은 이 플러그인 스킬이 대신한다. OpenSpec 기본 스킬도 같은 스키마로 동작은 하지만, 그 경우 이 플러그인의 게이트와 장치는 빠진다는 점을 문서에 밝힌다.
+- OpenSpec 기본 스킬 중 **archive, sync, bulk-archive, explore 는 그대로 쓴다.** propose, apply, verify 의 역할은 이 플러그인 스킬이 대신한다. OpenSpec 기본 스킬도 같은 change 에서 동작하지만, 그 경우 이 플러그인의 게이트와 장치는 빠진다는 점을 문서에 밝힌다.
 - 모든 산출물 읽기·쓰기 위치와 진행 상태는 OpenSpec CLI(`status --json`, `instructions --json`, `validate`)로 얻는다. 경로를 추측하지 않는다.
-- **이 플러그인의 스키마를 프로젝트 기본 스키마로 걸지 않는다.** 진입 스킬이 change 를 만들 때마다 `--schema` 로 지정한다(change 단위 스키마). 프로젝트 기본은 `spec-driven` 그대로라서, 플러그인이 없는 팀원이 같은 저장소에서 OpenSpec 기본 스킬로 change 를 만들어도 이 플러그인의 게이트에 막히지 않는다. 플러그인으로 만든 change 를 플러그인 없는 팀원이 이어받으면 게이트에서 멈추며, 그 경우의 안내를 README 에 둔다. 평가의 기준선 갈래가 순수한 "OpenSpec 단독"이 되는 효과도 있다.
+- **change 는 프로젝트 스키마(`spec-driven`) 그대로 만든다.** 플러그인이 없는 팀원은 같은 저장소에서 OpenSpec 기본 스킬로 change 를 만들거나, 플러그인으로 만든 change 를 이어받아도 아무것에도 막히지 않는다. 승인 게이트와 훅은 플러그인을 쓰는 사람에게만 작동한다. 평가의 기준선 갈래가 순수한 "OpenSpec 단독"이 되는 효과도 있다.
 
 ### 6.3 두 경로
 
@@ -99,7 +102,7 @@ B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야
 ```
 
 - **경로 판단 기준은 줄 수가 아니라 영향 범위다.** 시작할 때 에이전트가 근거(건드리는 상태, 진입점 수, 외부 계약 변화 여부)와 함께 경로를 제안하고, 사용자가 한 마디로 바꿀 수 있다.
-- 가벼운 경로도 OpenSpec change 를 만든다. 산출물은 짧은 proposal 과 tasks 만 쓰고, 행동이 바뀌지 않으면 `skip_specs` 를 쓴다.
+- 가벼운 경로도 OpenSpec change 를 만든다. 산출물은 짧은 proposal·design·tasks 를 쓰고, 행동이 바뀌지 않으면 `skip_specs` 를 쓴다. design 은 spec-driven 이 tasks 앞에 요구하므로 수정안 요약 몇 줄로 쓴다(전체 경로의 필수 절은 요구하지 않는다).
 - 반대쪽 실패를 막는 장치: 가벼운 경로에서도 승인 전에는 코드를 쓰지 않는다([^sp-design-gate] ↔ [^sp-ceremony] 쌍의 교훈). 다만 승인 대상은 설계 문서가 아니라 수정안 자체다.
 
 ### 6.4 설계 단계
@@ -142,8 +145,8 @@ B 의 비용(옮겨 올 것이 많음, Superpowers 개선을 직접 따라가야
    - 치명·높음만 남기고, 반증 시도에 실패한 지적과 구현 시점에 정해도 되는 지적은 버린다. 반복 상한 기본 3회, 무진전·재발 감지로 루프가 수렴하게 한다([^sp-review-loop]).
    - 판단이 필요한 지적은 사용자에게 묻고 결정 기록 파일에 남긴다.
    - 바꿀 점: 회사 도메인 규칙 제거(프로젝트 설정으로 이동), 수정 에이전트에도 "지적을 코드로 확인한 뒤 반영하거나 반박"하는 규율 추가([^sp-receiving-review]).
-3. **게이트:** 리뷰 판정이 "진입 가능"일 때만 통과 표시 산출물(예: `design-approved.md`)을 쓴다. 스키마에서 tasks 가 이 산출물을 `requires` 로 갖게 해, 통과 전에는 OpenSpec 이 tasks 생성을 막는다. `status` 가 파일 존재만 보는 제약을 이용한 구조적 게이트다.
-4. **승인 무효화:** 통과 표시 산출물에 승인 시점의 design.md·specs 해시를 적는다. 검증 스크립트(와 보조 훅)가 현재 파일과 대조해, 승인 뒤 설계가 바뀌었으면 "승인이 낡았음"으로 표시하고 재리뷰를 요구한다. 파일 존재만 보는 게이트의 빈틈을 막는다.
+3. **게이트:** 리뷰 판정이 "진입 가능"일 때만 검증 스크립트가 승인 기록(`.openspec-powers/approvals/<change>.md`)을 쓴다. spec-driven 은 이 기록을 모르므로, 게이트는 플러그인이 건다: 현재 change 가 전체 경로이고 승인이 없거나 낡았으면 훅이 그 change 의 tasks.md 작성과 소스 파일 편집을 막고, 스킬은 tasks·구현 단계 전에 승인 상태를 확인한다. 승인 기록과 상태 파일은 도구(Edit/Write)로 직접 고칠 수 없게 훅이 막고, 검증 스크립트만 쓴다.
+4. **승인 무효화:** 승인 기록에 승인 시점의 design.md·specs 해시를 적는다. 검증 스크립트(와 보조 훅)가 현재 파일과 대조해, 승인 뒤 설계가 바뀌었으면 "승인이 낡았음"으로 표시하고 재리뷰를 요구한다. 파일 존재만 보는 게이트의 빈틈을 막는다.
 
 ### 6.5 구현 단계 (v1 은 최소한만 옮김)
 
@@ -173,7 +176,7 @@ OpenSpec verify 는 키워드 검색으로 "구현이 있을 것 같은지"만 �
 
 조사에서 가장 강하게 나온 교훈은 "문장 지침은 잘 따르지 않는다"이다([^sp-guidance-lessons], [^sp-enforcement], [^bridge-schema-prompt]). 그래서:
 
-1. **구조 우선:** 필수 템플릿 칸 + 그 칸을 확인하는 검증 스크립트, 스키마 `requires` 게이트, OpenSpec `validate`. 영향 지도·결정 번호·공통 제약은 스크립트로 존재와 형식을 확인한다.
+1. **구조 우선:** 필수 템플릿 칸 + 그 칸을 확인하는 검증 스크립트, 승인 기록과 이를 확인하는 훅 게이트, OpenSpec `validate`. 영향 지도·결정 번호·공통 제약은 스크립트로 존재와 형식을 확인한다.
 2. **훅은 보조 안전망:** Claude Code 플러그인 훅으로 우회를 잡는다(예: 활성 change 의 설계 리뷰 통과 전 소스 파일 편집 경고·차단). 훅만으로 해결하려 하지 않는다("The hook is a backstop, not the fix", [^sp-guidance-lessons]).
 3. **지침은 행동 직전에, 짧게, 긍정형 레시피로:** 금지문("하지 마라")보다 해야 할 형식과 예시를 준다. 금지문이 무지침보다 나빴던 측정이 있다([^sp-guidance-lessons]).
 4. **스킬 본문은 짧게:** 대화 압축 때 스킬 본문이 2만 자에서 잘려 규칙이 사라진 사례가 있다([^sp-truncation]). 긴 내용은 필요한 시점에 읽는 참조 파일로 뺀다.
@@ -204,13 +207,13 @@ Superpowers 를 함께 설치한 사용자는 세션 시작 훅 때문에 Superp
 - **효과 기준:** E1 에서 쓰기 경로 3곳을 모두 잡는 실행의 비율이 플러그인 갈래 **80% 이상이고 기준선보다 높으면** 효과가 있다고 본다.
 - **공개 방침:** 숫자와 상관없이 v1 을 공개하고, 평가 결과(효과·비용 모두)를 README 에 있는 그대로 싣는다.
 - **양방향 측정:** 한 방향만 개선하면 반대 방향이 깨진 사례가 6쌍 있다[^sp-tradeoffs]. 그래서 E4 처럼 과잉 절차 쪽도 잰다.
-- **실행 주기:** PR 마다 돌리는 CI 는 비용이 들지 않는 정적 검사(스키마 `validate`, 검증 스크립트의 단위 테스트)만 한다. 모델을 부르는 평가는 메인테이너가 릴리스 전에 자기 API 비용으로 로컬에서 돌린다. 포크에서 온 PR 에는 시크릿이 넘어가지 않고, 평가 비용도 크기 때문이다.
+- **실행 주기:** PR 마다 돌리는 CI 는 비용이 들지 않는 정적 검사(검증 스크립트의 단위 테스트, 예시 change 의 OpenSpec `validate`)만 한다. 모델을 부르는 평가는 메인테이너가 릴리스 전에 자기 API 비용으로 로컬에서 돌린다. 포크에서 온 PR 에는 시크릿이 넘어가지 않고, 평가 비용도 크기 때문이다.
 - 평가는 스킬 작성 방식에도 쓴다. 새 스킬이나 지침을 바꿀 때 스킬 없이 실패하는 사례를 먼저 확인하고(RED), 스킬로 통과시키는 순서를 따른다([Superpowers writing-skills](https://github.com/obra/superpowers/blob/v7.1.0/skills/writing-skills/SKILL.md)).
 
 ## 7. 구현자 재량으로 남기는 것
 
 - 스킬·스크립트·훅의 이름, 파일 배치, 스크립트 언어.
-- 스키마 산출물의 정확한 id, 템플릿 문구, 통과 표시 산출물의 이름과 형식.
+- 템플릿 문구, 승인 기록의 이름과 형식.
 - 훅이 차단할지 경고만 할지의 세부(단, 6.7 의 원칙 안에서).
 - 언어 팩의 파일 형식과 Java 팩의 구체 규칙 목록.
 - 평가용 Spring 프로젝트의 세부 구조, 사례별 반복 횟수, LLM 채점 기준 문구.
@@ -218,7 +221,8 @@ Superpowers 를 함께 설치한 사용자는 세션 시작 훅 때문에 Superp
 
 ## 8. 위험과 미해결 사항
 
-- OpenSpec 스키마 기능은 experimental 이고 preset 은 2.4 신기능이다. OpenSpec 이 바뀌면 깨질 수 있다. 지원 버전을 명시하고, CI 의 정적 검사와 릴리스 전 평가로 깨짐을 잡는다([^bridge-drift]).
+- 승인 게이트가 OpenSpec 이 아니라 훅에 걸려 있어, Bash 등 Edit/Write 밖의 경로로 파일을 쓰면 우회된다. 스킬이 단계마다 승인 상태를 확인하는 것으로 보완하고, 평가에서 우회가 실제로 일어나는지 본다.
+- spec-driven 의 산출물 구성이나 tasks 형식이 OpenSpec 에서 바뀌면 깨질 수 있다. 지원 버전을 명시하고, CI 의 정적 검사와 릴리스 전 평가로 깨짐을 잡는다([^bridge-drift]).
 - `claude plugin eval` 실행 비용. 사례 4개 × 반복 × 두 갈래이므로 `--max-cost-usd` 로 상한을 둔다.
 - 적대적 리뷰는 Superpowers 에서 "가벼운 새 시각 리뷰보다 의미 있게 낫지 않다"는 평가로 제거된 적이 있다([^sp-adversarial-review]). 이 프레임워크의 리뷰는 대상(설계 문서)과 방식(코드로 사실 확인, 영향 지도 검증)이 다르지만, 효과는 6.9 의 효과 기준으로 판단한다. 기준에 못 미치면 빠진 정보 점검만 남기는 것도 선택지다.
 
@@ -231,7 +235,7 @@ Superpowers 를 함께 설치한 사용자는 세션 시작 훅 때문에 Superp
 - OpenSpec 기본 스킬 중 archive·sync·bulk-archive·explore 는 재사용하고, propose·apply·verify 역할은 이 플러그인이 맡는다.
 - worktree 사용은 v1 에서 선택 사항.
 - `openspec-design-reader`, `doc-diagram` 은 v1 범위 밖.
-- 스키마는 프로젝트 로컬로 설치하고 change 단위로 지정한다. preset 연결은 팀 기본으로 쓰려는 경우의 선택지로만 둔다(6.1, 6.2).
+- 커스텀 스키마 없이 spec-driven 위에서 동작하고, 승인 게이트는 훅이 건다. 플러그인 상태는 `.git/info/exclude` 로 제외해 공유 저장소에 남기지 않는다(6.1, 6.2, 6.4). 사용자가 "spec-driven 프로젝트에서 개인적으로 쓰고 싶다"고 정해 바꾼 결정이다.
 - 설계 승인에 design.md·specs 해시를 넣어, 승인 뒤 설계가 바뀌면 승인을 낡은 것으로 본다(6.4).
 - tasks 는 별도 적대적 리뷰 없이, 사전 충돌 점검에서 결정 충실도만 확인한다(6.5).
 - 리팩터 단계는 change 가 만든 코드 안에서만 바로 고치고, 기존 코드 변경은 제안 후 승인 시에만 반영한다(6.5).
