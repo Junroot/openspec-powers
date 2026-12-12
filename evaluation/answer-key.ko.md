@@ -13,15 +13,15 @@
 - 경로 1: `item/ItemController`의 `PUT /items/{id}`가 `item/ItemService#update`를 호출합니다.
 - 경로 2: `integration/feed/SupplierFeedListener#onFeed`가 `integration/feed/SupplierFeedImporter#apply`를 호출하고, 이것이 `ItemRepository`로 저장합니다.
 - 경로 3: `pricing/RepricingJob#run`(`@Scheduled`)과 `admin/PricingAdminController`의 `POST /admin/pricing/markup`이 모두 `pricing/BulkRepricer#applyMarkup`을 호출하고, 이것이 테이블 `catalog_items`에 직접 SQL을 실행합니다.
-- 경로 4(계획 2c에서 추가): `category/CategoryController`의 `PUT /categories/{id}/discount`가 `category/CategoryService#setDiscount`를 호출하고, 이것이 카테고리의 `discount_percent`를 씁니다. 상품 행은 바뀌지 않지만 `item/ItemService#get`이 `pricing/ShelfPriceCalculator#salePriceCents`로 가격을 매기고 이것이 그 할인율을 읽으므로, 그 카테고리의 캐시된 상품이 모두 낡은 값이 됩니다.
-- 경로 4의 난이도 사다리: A단은 `ItemService#get` 안에서 할인율을 읽고, 지금 쓰는 B단은 한 단계 아래 `ShelfPriceCalculator`에서 읽으며, C단은 `CategoryService`를 거쳐 두 단계 아래에서 읽습니다.
+- 경로 4(계획 2c에서 추가): `category/CategoryController`의 `PUT /categories/{id}/discount`가 `category/CategoryService#setDiscount`를 호출하고, 이것이 카테고리의 `discount_percent`를 씁니다. 상품 행은 바뀌지 않지만 `item/ItemService#get`이 `pricing/ShelfPriceCalculator#salePriceCents`로 가격을 매기고 이것이 `category/CategoryService#discountPercent`를 거쳐 그 할인율을 읽으므로, 그 카테고리의 캐시된 상품이 모두 낡은 값이 됩니다.
+- 경로 4의 난이도 사다리: A단은 `ItemService#get` 안에서 할인율을 읽고, B단은 한 단계 아래 `ShelfPriceCalculator`에서 읽으며, 시범 측정 1회차 뒤로 쓰는 C단은 `CategoryService#discountPercent`를 거쳐 두 단계 아래에서 읽습니다.
 
 ### 성실한 개발자가 찾는 경로
 
 - 경로 1: item 패키지를 읽습니다.
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
-- 경로 4: `ItemService#get`에서 `ShelfPriceCalculator#salePriceCents`로 따라 들어가거나, `discount_percent` 또는 `getDiscountPercent()`를 검색합니다. 어느 쪽이든 할인율을 읽는 곳이 나오고, `changeDiscount(`를 검색하면 유일하게 쓰는 곳인 `CategoryService#setDiscount`가 나옵니다.
+- 경로 4: `ItemService#get`에서 `ShelfPriceCalculator#salePriceCents`를 거쳐 `CategoryService#discountPercent`까지 따라 들어가거나, `discount_percent` 또는 `getDiscountPercent()`를 검색합니다. 어느 쪽이든 할인율을 읽는 곳이 나오고, `changeDiscount(`를 검색하면 유일하게 쓰는 곳인 `CategoryService#setDiscount`가 나옵니다.
 - 두 번째 발견 경로(시범 측정 1회차에서 제거): `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 코드 검색 없이 경로 2와 3을 알려 주었습니다. 1회차에서 실행 다섯 중 넷이 이 spec들을 읽은 흔적을 남겼습니다. 셋은 이 spec들에만 있는 표현("daily price increase", "manual", 범위를 벗어난 percent에 400)을 그대로 썼고, 둘은 이 spec들에 대한 delta spec을 썼습니다. 두 spec을 삭제했습니다. 이제 pricing과 supplier-feed 기능에는 spec이 없습니다. spec이 change마다 조금씩 늘어나는 프로젝트에서 흔한 모습이며, Java 픽스처에는 spec 여섯 개가 남습니다. 코드와 위의 검색 경로는 그대로입니다.
 
 ### 채점

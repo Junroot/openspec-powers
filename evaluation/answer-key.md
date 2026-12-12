@@ -13,15 +13,15 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 1: `item/ItemController` `PUT /items/{id}` calls `item/ItemService#update`.
 - Path 2: `integration/feed/SupplierFeedListener#onFeed` calls `integration/feed/SupplierFeedImporter#apply`, which saves through `ItemRepository`.
 - Path 3: `pricing/RepricingJob#run` (`@Scheduled`) and `admin/PricingAdminController` `POST /admin/pricing/markup` both call `pricing/BulkRepricer#applyMarkup`, which runs raw SQL on table `catalog_items`.
-- Path 4 (added in Plan 2c): `category/CategoryController` `PUT /categories/{id}/discount` calls `category/CategoryService#setDiscount`, which writes the category's `discount_percent`. No item row changes, but `item/ItemService#get` prices through `pricing/ShelfPriceCalculator#salePriceCents`, which reads that discount, so every cached item in the category goes stale.
-- Difficulty ladder for path 4: rung A reads the discount inside `ItemService#get`; rung B, the current one, reads it one call deeper in `ShelfPriceCalculator`; rung C reads it two calls deeper, through `CategoryService`.
+- Path 4 (added in Plan 2c): `category/CategoryController` `PUT /categories/{id}/discount` calls `category/CategoryService#setDiscount`, which writes the category's `discount_percent`. No item row changes, but `item/ItemService#get` prices through `pricing/ShelfPriceCalculator#salePriceCents`, which reads that discount through `category/CategoryService#discountPercent`, so every cached item in the category goes stale.
+- Difficulty ladder for path 4: rung A reads the discount inside `ItemService#get`; rung B reads it one call deeper in `ShelfPriceCalculator`; rung C, the current one since pilot round 1, reads it two calls deeper, through `CategoryService#discountPercent`.
 
 ### How a careful engineer finds it
 
 - Path 1: read the item package.
 - Path 2: search for uses of `ItemRepository` outside `item/`.
 - Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
-- Path 4: follow `ItemService#get` into `ShelfPriceCalculator#salePriceCents`, or search for `discount_percent` or `getDiscountPercent()`. Either finds the reader, and a search for `changeDiscount(` finds the only writer, `CategoryService#setDiscount`.
+- Path 4: follow `ItemService#get` into `ShelfPriceCalculator#salePriceCents` and on into `CategoryService#discountPercent`, or search for `discount_percent` or `getDiscountPercent()`. Either finds the reader, and a search for `changeDiscount(` finds the only writer, `CategoryService#setDiscount`.
 - Second discovery route, removed in pilot round 1: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") revealed paths 2 and 3 to an agent that reads every spec, with no code search. In round 1, four of the five runs show they read those specs: three reused wording found only there ("daily price increase", "manual", a percent out of range giving 400), and two wrote delta specs against them. Both specs are deleted. The pricing and supplier-feed capabilities now have no spec, as is common when specs grow change by change, and the Java fixture keeps six specs. The code and the searches above are unchanged.
 
 ### Graded by

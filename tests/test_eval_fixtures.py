@@ -71,7 +71,7 @@ class FixtureTests(unittest.TestCase):
                 self.assertNotIn(needle, p.read_text(), p)
         discount_readers = {
             p.name for p in self.main_java()
-            if self.rel(p).parts[0] != "category" and "getDiscountPercent()" in p.read_text()
+            if "categoryService.discountPercent(" in p.read_text()
         }
         self.assertEqual(discount_readers, {"ShelfPriceCalculator.java"})
         discount_writers = {
@@ -82,9 +82,10 @@ class FixtureTests(unittest.TestCase):
 
     def test_java_discount_trap_present(self):
         calculator = self.read(JAVA, "ShelfPriceCalculator.java")
-        self.assertIn("getDiscountPercent()", calculator)
-        self.assertIn("CategoryRepository", calculator)
+        self.assertIn("categoryService.discountPercent(", calculator)
+        self.assertNotIn("CategoryRepository", calculator)
         self.assertNotIn("com.example.catalog.item", calculator)
+        self.assertIn("public int discountPercent(Long categoryId)", self.read(JAVA, "CategoryService.java"))
         self.assertIn("salePriceCents(", self.read(JAVA, "ItemService.java"))
         self.assertIn('@PutMapping("/{id}/discount")', self.read(JAVA, "CategoryController.java"))
         self.assertIn('name = "discount_percent"', self.read(JAVA, "Category.java"))

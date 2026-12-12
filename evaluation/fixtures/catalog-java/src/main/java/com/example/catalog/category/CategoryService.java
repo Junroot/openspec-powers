@@ -41,4 +41,12 @@ public class CategoryService {
         category.changeDiscount(percent);
         return CategoryResponse.from(category);
     }
+
+    @Transactional(readOnly = true)
+    public int discountPercent(Long categoryId) {
+        if (categoryId == null) {
+            return 0;
+        }
+        return categoryRepository.findById(categoryId).map(c -> c.getDiscountPercent()).orElse(0);
+    }
 }

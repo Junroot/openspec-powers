@@ -1,22 +1,19 @@
 package com.example.catalog.pricing;
 
-import com.example.catalog.category.CategoryRepository;
+import com.example.catalog.category.CategoryService;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ShelfPriceCalculator {
 
-    private final CategoryRepository categoryRepository;
+    private final CategoryService categoryService;
 
-    public ShelfPriceCalculator(CategoryRepository categoryRepository) {
-        this.categoryRepository = categoryRepository;
+    public ShelfPriceCalculator(CategoryService categoryService) {
+        this.categoryService = categoryService;
     }
 
     public long salePriceCents(long listPriceCents, Long categoryId) {
-        if (categoryId == null) {
-            return listPriceCents;
-        }
-        int percent = categoryRepository.findById(categoryId).map(c -> c.getDiscountPercent()).orElse(0);
+        int percent = categoryService.discountPercent(categoryId);
         return listPriceCents - listPriceCents * percent / 100;
     }
 }
