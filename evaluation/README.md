@@ -1,0 +1,103 @@
+# Evaluation
+
+English | [한국어](README.ko.md)
+
+This directory measures openspec-powers against OpenSpec alone, on Spring Boot fixtures with planted
+traps (a write path a design can miss, a utility that should be reused, a spec delta that should not
+exist). Hidden JUnit tests and code-change checks grade what each agent produced.
+
+## What is measured
+
+Two arms run the same seven cases (`e1-design`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`,
+`e3-design`, `e3-impl`, `e4-design`):
+
+- `baseline` loads only OpenSpec's own skills, wrapped as a plugin named `openspec-skills`.
+- `plugin` loads `openspec-skills` plus this repository.
+
+Each arm is a separate single-arm suite, run with `claude plugin eval --ablation none`. Run the
+arms one after the other with `run`, then compare them with `report` against the spec 6.9 criteria:
+
+- E1 effect: on `e1-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+- E1 fidelity: on `e1-impl`, the plugin arm's catch rate is at least 0.8 and not below the baseline's.
+- Token caps: plugin mean tokens divided by baseline mean tokens is at most 3.0 for `full` cases and
+  at most 1.5 for `light` cases.
+
+A run whose trace has no result event counts as not caught and is skipped in token means. A suite cut
+short by `--max-cost-usd` is marked partial, and the report gives no verdict.
+
+## Requirements
+
+- Claude Code with `claude plugin eval`
+- OpenSpec CLI 2.4 or newer
+- A JDK 21 (pass `--jdk` or set `JAVA_HOME`) and Maven 3.9 or newer
+- git and Python 3.9 or newer
+- The sandbox backend. On macOS it is built in, and that is the only platform verified. On Linux
+  the sandbox needs bubblewrap and socat, and the tool directory must be readable by the sandbox
+  (unverified).
+
+The tool directory holds a JDK 21 copy and a warmed offline Maven repository, about 0.5 GB. It
+defaults to `/opt/homebrew/var/osp-eval`. The eval sandbox cannot read `/tmp`, `/private/tmp` or
+anything under `/Users`: a binary found on `PATH` starts there, but its libraries are blocked. So
+`--tool-dir` must point outside `$HOME`, `/Users` and `/tmp`, at a directory the sandbox can read.
+To remove it, delete that directory with `rm -rf`.
+
+## Commands
+
+Run them from the repository root.
+
+```
+python3 evaluation/run.py preflight --jdk /path/to/jdk-21
+python3 evaluation/run.py run --arm baseline --max-cost-usd 20
+python3 evaluation/run.py run --arm plugin --max-cost-usd 20
+python3 evaluation/run.py report evaluation/out/runs/<baseline-run> evaluation/out/runs/<plugin-run> --out evaluation/out/report
+```
+
+`preflight` checks the tools and builds the tool directory. It then checks that each hidden test
+fails on the untouched fixture and passes with the reference solution (RED and GREEN), builds the
+OpenSpec plugin and both arm suites, and loads each suite in `claude plugin eval` at zero cost. Run
+it first, and again after changing a fixture. Flags: `--jdk` (default `$JAVA_HOME`) and `--tool-dir`.
+
+`run` runs one arm. Flags:
+
+- `--arm baseline|plugin` (required)
+- `--max-cost-usd` (required; the run refuses to start without it)
+- `--runs` (default 5), `--model` (default `sonnet`), `--judge-model` (default `sonnet`), `-j` (default 2)
+- `--case` limits the run to cases matching a name glob
+- `--smoke` runs only the `smoke-tools` case
+- `--tool-dir` (default `/opt/homebrew/var/osp-eval`; `preflight` must have prepared it)
+
+A quick smoke for one arm, about $0.04 to $0.11 per arm with Haiku:
+
+```
+python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
+```
+
+The runner always passes `--no-publish`. It keeps each sandbox only long enough to copy artifacts
+and grade, then deletes it (only sandbox roots it has verified). Each run dir under
+`evaluation/out/runs/` gets `runs.jsonl` (one record per run), `meta.json` and the copied artifacts.
+
+Inside runs the scaffold writes `$HOME/.mavenrc` in the run's temporary home. Maven then uses the tool
+directory's JDK, loads Mockito as a `-javaagent`, and points `java.io.tmpdir` at the run's `$TMPDIR`.
+The sandbox blocks macOS's default temp dir, so Mockito cannot self-attach otherwise. The fixtures
+are unchanged.
+
+`report` takes one run dir per arm and writes `summary.md`, `summary.ko.md` and `<arm>.runs.jsonl` to
+`--out`. It rejects two run dirs of the same arm. It writes nothing if an output would contain a home
+path, `/Users/`, `/home/`, `/private/`, `/tmp/`, `/var/folders/` or an email-like string.
+
+## Cost
+
+Runs count against your Claude plan limits or your API bill. `--max-cost-usd` is required. Never run
+model-calling evals in CI; the unit tests make no model calls and need no Maven.
+
+## Security
+
+- `--scaffold` runs the case scripts in this repository as you.
+- Hidden tests run the agent's code with Maven on your machine, outside the sandbox. They copy only
+  `pom.xml` and `src/` from the agent's workspace and skip symlinks.
+
+## Where records live
+
+Generated files stay in `evaluation/out/`, which is gitignored. Records you want to keep go to
+`evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
+result. Committed records hold no absolute paths, usernames or emails.

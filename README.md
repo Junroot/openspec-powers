@@ -47,3 +47,5 @@ python3 -m unittest discover -s tests -t . -v
 ```
 
 Tests that need the `openspec` binary are skipped when it is not on `PATH`.
+
+The evaluation that measures this plugin against OpenSpec alone is described in [evaluation/README.md](evaluation/README.md).

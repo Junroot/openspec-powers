@@ -5,7 +5,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 # Documents written for people. Each has a Korean companion `<name>.ko.md` next to it.
-HUMAN_DOCS = ("README.md",)
+HUMAN_DOCS = ("README.md", "evaluation/README.md")
 
 
 def tracked_files():

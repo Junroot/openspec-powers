@@ -47,3 +47,5 @@ python3 -m unittest discover -s tests -t . -v
 ```
 
 `openspec` 실행 파일이 필요한 테스트는 `PATH`에 그 파일이 없으면 건너뜁니다.
+
+이 플러그인을 OpenSpec 단독 사용과 비교하는 평가는 [evaluation/README.ko.md](evaluation/README.ko.md)에 설명되어 있습니다.

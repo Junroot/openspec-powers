@@ -1,0 +1,102 @@
+# 평가
+
+[English](README.md) | 한국어
+
+이 디렉터리는 openspec-powers를 OpenSpec 단독 사용과 비교해 측정합니다. Spring Boot 픽스처에 함정(설계가
+놓치기 쉬운 쓰기 경로, 재사용해야 할 유틸리티, 있으면 안 되는 spec delta)을 심어 두고, 숨겨 둔 JUnit
+테스트와 코드 변경 검사로 에이전트의 결과물을 채점합니다.
+
+## 무엇을 측정하나
+
+두 arm이 같은 일곱 케이스(`e1-design`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`, `e3-design`,
+`e3-impl`, `e4-design`)를 실행합니다.
+
+- `baseline`은 `openspec-skills`라는 플러그인으로 감싼 OpenSpec 자체 스킬만 로드합니다.
+- `plugin`은 `openspec-skills`에 이 저장소를 더해 로드합니다.
+
+각 arm은 별도의 단일 arm suite이며 `claude plugin eval --ablation none`으로 실행합니다. `run`으로 arm을
+하나씩 차례로 실행한 뒤, `report`로 두 arm을 spec 6.9 기준에 따라 비교합니다.
+
+- E1 효과: `e1-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
+- E1 충실도: `e1-impl`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 낮지 않아야 합니다.
+- 토큰 상한: plugin 평균 토큰을 baseline 평균 토큰으로 나눈 값이 `full` 케이스는 3.0 이하, `light`
+  케이스는 1.5 이하여야 합니다.
+
+trace에 result 이벤트가 없는 실행은 적발하지 못한 것으로 세고 토큰 평균에서는 제외합니다.
+`--max-cost-usd`에 걸려 중단된 suite는 partial로 표시되며, 리포트는 판정을 내리지 않습니다.
+
+## 요구 사항
+
+- `claude plugin eval`을 지원하는 Claude Code
+- OpenSpec CLI 2.4 이상
+- JDK 21(`--jdk`로 지정하거나 `JAVA_HOME` 설정)과 Maven 3.9 이상
+- git, Python 3.9 이상
+- 샌드박스 백엔드. macOS에는 기본 내장이며, 검증한 플랫폼은 macOS뿐입니다. Linux에서는 샌드박스에
+  bubblewrap과 socat이 필요하고 tool 디렉터리를 샌드박스가 읽을 수 있어야 합니다(미검증).
+
+tool 디렉터리에는 JDK 21 사본과 미리 채워 둔 오프라인 Maven 저장소가 들어가며 약 0.5 GB입니다.
+기본 위치는 `/opt/homebrew/var/osp-eval`입니다. 평가 샌드박스는 `/tmp`, `/private/tmp`, `/Users` 아래를 읽을
+수 없습니다. `PATH`에 있는 실행 파일은 시작되지만 그 라이브러리가 막힙니다. 그래서 `--tool-dir`은
+`$HOME`, `/Users`, `/tmp` 밖에 있고 샌드박스가 읽을 수 있는 디렉터리여야 합니다. 지우려면 그
+디렉터리를 `rm -rf`로 삭제하세요.
+
+## 명령
+
+저장소 루트에서 실행합니다.
+
+```
+python3 evaluation/run.py preflight --jdk /path/to/jdk-21
+python3 evaluation/run.py run --arm baseline --max-cost-usd 20
+python3 evaluation/run.py run --arm plugin --max-cost-usd 20
+python3 evaluation/run.py report evaluation/out/runs/<baseline-run> evaluation/out/runs/<plugin-run> --out evaluation/out/report
+```
+
+`preflight`는 도구를 확인하고 tool 디렉터리를 만듭니다. 이어서 각 숨김 테스트가 손대지 않은 픽스처에서는
+실패하고 참조 해답을 적용하면 통과하는지(RED/GREEN) 확인하고, OpenSpec 플러그인과 두 arm의 suite를
+빌드한 뒤, 각 suite를 `claude plugin eval`에서 비용 없이 로드해 봅니다. 가장 먼저 실행하고, 픽스처를
+바꾼 뒤에도 다시 실행하세요. 플래그는 `--jdk`(기본값 `$JAVA_HOME`)와 `--tool-dir`입니다.
+
+`run`은 한 arm을 실행합니다. 플래그는 다음과 같습니다.
+
+- `--arm baseline|plugin`(필수)
+- `--max-cost-usd`(필수. 없으면 시작하지 않습니다)
+- `--runs`(기본값 5), `--model`(기본값 `sonnet`), `--judge-model`(기본값 `sonnet`), `-j`(기본값 2)
+- `--case`는 이름 glob에 맞는 케이스만 실행합니다
+- `--smoke`는 `smoke-tools` 케이스만 실행합니다
+- `--tool-dir`(기본값 `/opt/homebrew/var/osp-eval`. `preflight`로 미리 준비해야 합니다)
+
+arm 하나를 빠르게 확인하는 스모크입니다. Haiku로 arm당 약 $0.04~$0.11가 듭니다.
+
+```
+python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
+```
+
+러너는 항상 `--no-publish`를 넘깁니다. 샌드박스는 산출물을 복사하고 채점하는 동안만 보관한 뒤
+삭제하며, 검증된 샌드박스 루트만 지웁니다. `evaluation/out/runs/` 아래 각 run 디렉터리에는 `runs.jsonl`(실행당
+레코드 하나), `meta.json`, 복사한 산출물이 생깁니다.
+
+실행 중에는 scaffold가 그 실행의 임시 홈에 `$HOME/.mavenrc`를 씁니다. 이 파일 덕분에 Maven이 tool
+디렉터리의 JDK를 쓰고, Mockito를 `-javaagent`로 로드하며, `java.io.tmpdir`를 그 실행의 `$TMPDIR`로
+돌립니다. 샌드박스가 macOS 기본 임시 디렉터리를 막기 때문에, 이렇게 하지 않으면 Mockito가 스스로
+attach하지 못합니다. 픽스처는 바뀌지 않습니다.
+
+`report`는 arm마다 run 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`을 `--out`에
+씁니다. 같은 arm의 run 디렉터리가 둘이면 거부합니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
+`/tmp/`, `/var/folders/`, 이메일처럼 보이는 문자열이 있으면 아무것도 쓰지 않습니다.
+
+## 비용
+
+실행은 Claude 요금제 한도나 API 청구액에 포함됩니다. `--max-cost-usd`는 필수입니다. 모델을 호출하는
+평가는 CI에서 절대 돌리지 마세요. 단위 테스트는 모델을 호출하지 않고 Maven도 필요 없습니다.
+
+## 보안
+
+- `--scaffold`는 이 저장소의 케이스 스크립트를 당신의 권한으로 실행합니다.
+- 숨김 테스트는 에이전트가 만든 코드를 샌드박스 밖, 당신의 컴퓨터에서 Maven으로 실행합니다. 에이전트
+  작업 공간에서 `pom.xml`과 `src/`만 복사하며 심볼릭 링크는 건너뜁니다.
+
+## 기록 위치
+
+생성 파일은 git에서 제외된 `evaluation/out/`에 남습니다. 보관할 기록은
+`evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
+커밋하세요. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
