@@ -10,8 +10,10 @@ from osp_eval.suite import PLUGIN_PATHS
 
 
 def _tracked(repo: Path, paths: List[str]) -> List[str]:
-    done = subprocess.run(["git", "ls-files", "-z", "--"] + paths, cwd=str(repo), capture_output=True, check=True)
-    return sorted(p for p in done.stdout.decode("utf-8").split("\0") if p)
+    """Tracked files plus untracked, not-ignored ones: the scaffold copies both into the workspace."""
+    done = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"] + paths,
+                          cwd=str(repo), capture_output=True, check=True)
+    return sorted({p for p in done.stdout.decode("utf-8").split("\0") if p})
 
 
 def _digest(repo: Path, paths: List[str]) -> str:
@@ -37,7 +39,8 @@ def case_paths(name: str) -> List[str]:
 
 
 def input_hashes(repo: Path, cases: Iterable[str]) -> Dict[str, str]:
-    """One 16-hex-digit hash per case, plus `plugin` for the plugin's runtime files (working-tree bytes of tracked files)."""
+    """One 16-hex-digit hash per case, plus `plugin` for the plugin's runtime files (working-tree bytes of tracked and
+    untracked, not-ignored files)."""
     repo = Path(repo)
     out = {name: _digest(repo, case_paths(name)) for name in cases}
     out["plugin"] = _digest(repo, list(PLUGIN_PATHS))

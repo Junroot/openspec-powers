@@ -32,6 +32,12 @@ class InputHashTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=str(tmp), check=True, env=env)
         subprocess.run(["git", "add", "-A"], cwd=str(tmp), check=True, env=env)
         before = input_hashes(tmp, ["e1-design", "e3-design"])
+        extra = tmp / "evaluation" / "fixtures" / "catalog-java" / "src" / "main" / "java" / "Extra.java"
+        extra.write_text("class Extra {}\n", encoding="utf-8")
+        untracked = input_hashes(tmp, ["e1-design", "e3-design"])
+        self.assertNotEqual(before["e1-design"], untracked["e1-design"])
+        extra.unlink()
+        self.assertEqual(before, input_hashes(tmp, ["e1-design", "e3-design"]))
         pom = tmp / "evaluation" / "fixtures" / "catalog-java" / "pom.xml"
         pom.write_text(pom.read_text(encoding="utf-8") + "\n<!-- changed -->\n", encoding="utf-8")
         after = input_hashes(tmp, ["e1-design", "e3-design"])
