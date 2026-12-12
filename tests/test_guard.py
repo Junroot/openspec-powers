@@ -141,6 +141,14 @@ class GuardTest(unittest.TestCase):
         event = self.event(".openspec-powers/approvals/x.md", tool="Write")
         self.assert_deny(decide(event), "written only by the osp helper", "osp_cli.py")
 
+    def test_source_dir_named_openspec_is_not_a_project_root(self):
+        write_current(self.root, "add-cache", "full")
+        package = self.root / "src" / "main" / "java" / "com" / "acme"
+        (package / "openspec").mkdir(parents=True)
+        self.assert_deny(decide(self.event(package / "openspec" / "Foo.java")))
+        self.assert_deny(decide(self.event(package / "Bar.java")))
+        self.assertEqual(find_project_root(package), self.root)
+
     def test_notebook_path(self):
         write_current(self.root, "add-cache", "full")
         event = self.event(self.source(), tool="NotebookEdit")

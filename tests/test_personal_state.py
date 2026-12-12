@@ -106,6 +106,35 @@ class PersonalStateTest(unittest.TestCase):
         self.assertEqual((code, out.split("\n")[0]), (0, "fresh"))
         self.assertFalse((change / "design-approved.md").exists())
 
+    def git_project(self):
+        root = self.tmp / "app"
+        change = self.plain_change(root)
+        git(root, "init", "-q")
+        return root, change
+
+    def test_unwritable_exclude_does_not_block_state_or_approval(self):
+        root, change = self.git_project()
+        exclude = root / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text("# personal\n", encoding="utf-8")
+        exclude.chmod(0o444)
+        try:
+            self.assertEqual(ensure_git_exclude(root), "failed")
+            self.assertEqual(call("set-current", "add-cache", "--path", "full", "--root", root)[0], 0)
+            self.assertEqual(call("approve", change, "--rounds", 1)[0], 0)
+            self.assertTrue(approval_path(root, "add-cache").is_file())
+            self.assertEqual(call("exclude-state", "--root", root), (0, "failed\n"))
+        finally:
+            exclude.chmod(0o644)
+
+    def test_settings_local_json_excluded(self):
+        root, _ = self.git_project()
+        self.assertEqual(ensure_git_exclude(root), "added")
+        # core.excludesFile=/dev/null: ignore the machine's global gitignore, test only info/exclude
+        for path in (".claude/settings.local.json", ".openspec-powers/approvals/a.md"):
+            result = git(root, "-c", "core.excludesFile=/dev/null", "check-ignore", "-q", path)
+            self.assertEqual(result.returncode, 0, path)
+
     def test_approve_outside_changes_dir_exits_2(self):
         loose = self.tmp / "app" / "notes"
         loose.mkdir(parents=True)

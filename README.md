@@ -21,7 +21,7 @@ even if nobody else on the team has the plugin.
 
 In your project, ask Claude to set up openspec-powers (or run the `openspec-powers:setup` skill).
 Setup checks for OpenSpec CLI 2.4 or newer and the project's schema, then adds `.openspec-powers/`
-to your personal `.git/info/exclude`. Nothing is committed.
+and `.claude/settings.local.json` to your personal `.git/info/exclude`. Nothing is committed.
 
 - **Changes stay `spec-driven`.** The plugin's extra sections (impact map, reuse map, numbered
   decisions, review focus) are ordinary sections of design.md, and task annotations such as

@@ -27,6 +27,14 @@ def _root(arg: Optional[str]) -> Optional[Path]:
     return Path(arg).resolve() if arg else find_project_root(Path.cwd())
 
 
+def _exclude(root: Path) -> None:
+    if ensure_git_exclude(root) == "failed":
+        print(
+            "warning: could not update the git exclude file; .openspec-powers/ may show up in git status",
+            file=sys.stderr,
+        )
+
+
 def _missing(path: Path) -> List[Problem]:
     return [Problem("missing-file", "%s does not exist" % path)]
 
@@ -63,7 +71,7 @@ def cmd_approve(args) -> int:
     if problems:
         emit(problems)
         return 1
-    ensure_git_exclude(root)
+    _exclude(root)
     print(write_approval(change, approval_path(root, name), args.rounds, datetime.now(timezone.utc)))
     return 0
 
@@ -87,7 +95,7 @@ def cmd_set_current(args) -> int:
     if not (root / "openspec" / "changes" / args.change).is_dir():
         return _error("change '%s' not found under %s" % (args.change, root / "openspec" / "changes"))
     try:
-        ensure_git_exclude(root)
+        _exclude(root)
         write_current(root, args.change, args.path)
     except ValueError as e:
         return _error(str(e))

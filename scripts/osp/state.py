@@ -10,6 +10,9 @@ STATE_DIR = ".openspec-powers"
 STATE_FILE = "state.json"
 APPROVALS_DIR = "approvals"
 EXCLUDE_LINE = ".openspec-powers/"
+# Personal files that must never reach the shared repository: plugin state, and the per-user
+# Claude Code settings the setup skill may write (Superpowers opt-out).
+EXCLUDE_LINES = (EXCLUDE_LINE, ".claude/settings.local.json")
 PATHS = ("full", "light")
 
 
@@ -19,10 +22,15 @@ class CurrentChange(NamedTuple):
 
 
 def find_project_root(start: Path) -> Optional[Path]:
-    """Nearest ancestor of `start` (inclusive) that contains an `openspec/` directory."""
+    """Nearest ancestor of `start` (inclusive) holding an OpenSpec project.
+
+    A project is `openspec/` with a `changes/` directory or a `config.yaml`, so a source package
+    that happens to be named `openspec` is not mistaken for one.
+    """
     current = Path(start).resolve()
     for candidate in (current, *current.parents):
-        if (candidate / "openspec").is_dir():
+        openspec = candidate / "openspec"
+        if (openspec / "changes").is_dir() or (openspec / "config.yaml").is_file():
             return candidate
     return None
 
@@ -41,9 +49,9 @@ def locate_change(change_dir: Path) -> Optional[Tuple[Path, str]]:
 
 
 def ensure_git_exclude(root: Path) -> str:
-    """Exclude .openspec-powers/ through the repository's personal info/exclude file.
+    """Exclude EXCLUDE_LINES through the repository's personal info/exclude file.
 
-    Returns "added", "present", or "no-git".
+    Returns "added", "present", "no-git", or "failed" (the exclude file cannot be read or written).
     """
     try:
         result = subprocess.run(
@@ -57,13 +65,21 @@ def ensure_git_exclude(root: Path) -> str:
     path = Path(result.stdout.strip())
     if not path.is_absolute():
         path = Path(root) / path
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    if any(line.strip() in (EXCLUDE_LINE, EXCLUDE_LINE.rstrip("/"), "/" + EXCLUDE_LINE) for line in text.split("\n")):
-        return "present"
-    if text and not text.endswith("\n"):
-        text += "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text + EXCLUDE_LINE + "\n", encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        present = {line.strip() for line in text.split("\n")}
+        missing = [
+            line for line in EXCLUDE_LINES
+            if not present & {line, line.rstrip("/"), "/" + line}
+        ]
+        if not missing:
+            return "present"
+        if text and not text.endswith("\n"):
+            text += "\n"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "".join(line + "\n" for line in missing), encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return "failed"
     return "added"
 
 
