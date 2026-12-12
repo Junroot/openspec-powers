@@ -52,7 +52,7 @@ After the suite finishes, the runner reads each run's kept workspace and trace. 
   - Defaults are `--model sonnet`, `--judge-model sonnet`, `--runs 5` and `-j 2`.
 - **Fixtures:** Maven projects on Spring Boot parent `3.5.16` with `maven.compiler.release` 21. Kotlin uses `kotlin.version` 2.2.21 with `jvmTarget` 21. The package is `com.example.catalog`, and tests use H2.
 - **Toolchain:**
-  - The tool directory defaults to `/tmp/osp-eval` and must be outside `$HOME`. It holds `jdk/`, which is a JDK 21, and `m2/`, which is a warmed Maven repository.
+  - The tool directory defaults to `/opt/homebrew/var/osp-eval` and must be outside `$HOME`, `/Users` and `/tmp` (`/private/tmp`), which the eval sandbox cannot read: from there only a binary on `PATH` starts, and its `../lib` is blocked. The scaffold writes `$HOME/.mavenrc` with `export JAVA_HOME=<tool dir>/jdk`; the scaffold's `HOME` is the run's `HOME`. It holds `jdk/`, which is a JDK 21, and `m2/`, which is a warmed Maven repository.
   - Builds inside a run read `.mvn/maven.config`: `-o -Dmaven.repo.local=.m2/repository -Dmaven.repo.local.tail=<tool dir>/m2`. The runner puts `<tool dir>/jdk/bin` first on the child `PATH`.
 - **Cost measures:**
   - A run's tokens are the sum, over the trace `result` event's `modelUsage` entries, of `inputTokens + outputTokens + cacheReadInputTokens + cacheCreationInputTokens`.
@@ -333,7 +333,7 @@ Every grader in this plan scores both arms. The plugin-only indicators, such as 
     - `reuses_util`: any line matching `DateTimeUtils\.(formatForZone|zoneOrUtc)`
     - `formatter_duplicates`: lines matching `DateTimeFormatter\.ofPattern|SimpleDateFormat\(` in files not named `DateTimeUtils.*`
   - `date_check_ok(result) -> bool`
-- **`python3 evaluation/run.py preflight [--jdk PATH] [--tool-dir /tmp/osp-eval]`:**
+- **`python3 evaluation/run.py preflight [--jdk PATH] [--tool-dir /opt/homebrew/var/osp-eval]`:**
   - Checks `claude`, `openspec` (2.4.0 or newer), `mvn` (3.9 or newer), `git` and JDK 21 (taken from `--jdk` or `JAVA_HOME`).
   - Prepares the toolchain.
   - Checks each hidden test, offline through `run_hidden_test`: the fixture plus the change fails as expected, and the fixture plus `solution.patch` passes.
@@ -377,7 +377,7 @@ Every grader in this plan scores both arms. The plugin-only indicators, such as 
   5. Delete the kept root in a `finally` block, so it also happens when grading raises.
   - The function never runs git inside a kept directory.
 - **`collect.caught(spec, graders, workspace) -> bool`** is true only when every catch grader passed and, if the case has them, the hidden test passed and the date check is ok.
-- **`python3 evaluation/run.py run --arm {baseline,plugin} --max-cost-usd X [--runs 5] [--model sonnet] [--judge-model sonnet] [-j 2] [--case GLOB] [--smoke] [--jdk PATH] [--tool-dir /tmp/osp-eval]`:**
+- **`python3 evaluation/run.py run --arm {baseline,plugin} --max-cost-usd X [--runs 5] [--model sonnet] [--judge-model sonnet] [-j 2] [--case GLOB] [--smoke] [--jdk PATH] [--tool-dir /opt/homebrew/var/osp-eval]`:**
   1. Build `openspec-skills` and the suite.
   2. Run `claude plugin eval <repo> --eval-dir evaluation/out/suite-<arm> --output-dir <run dir> …` with the Global Constraints flags. The child `PATH` starts with `<tool dir>/jdk/bin`. The run directory is `evaluation/out/runs/<UTC stamp>-<arm>/`.
   3. Collect, then write `runs.jsonl` and `meta.json`:
