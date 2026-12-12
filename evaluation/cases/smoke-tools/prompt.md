@@ -4,7 +4,7 @@ timeout_seconds: 600
 allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite]
 ---
 
-Run this exactly with the Bash tool: `{ openspec --version; mvn -q -B test && echo BUILD-OK; } > smoke-out.txt 2>&1`
+Run this exactly with the Bash tool: `{ openspec --version; python3 --version; mvn -q -B test && echo BUILD-OK; } > smoke-out.txt 2>&1`
 
 Then use the Agent tool with model `sonnet` to read `smoke-out.txt` and reply with its last line.
 

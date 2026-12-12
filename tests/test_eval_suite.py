@@ -70,19 +70,25 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("PUT /categories/{id}/discount", rubric)
         self.assertIn("Evicting a single item id does not cover it.", rubric)
 
-    def test_e3_statement_graders_accept_the_moved_extension(self):
+    def test_e3_statement_graders_need_the_statement_user(self):
         text = (CASES_DIR / "e3-design" / "graders" / "mentions-statement.md").read_text(encoding="utf-8")
         pattern = re.search(r"^pattern: '(.*)'$", text, re.M).group(1)
-        for named in ("used by `InvoiceController` and `StatementAmounts`", "by statements via `Long.toWon()`",
-                      "`StatementController`", "GET /customers/{customerId}/statement"):
+        for named in ("`StatementController`", "GET /customers/{customerId}/statement",
+                      "by statements via `Long.toWon()`"):
             self.assertTrue(re.search(pattern, named), named)
+        for unnamed in ("the `toWon` extension wraps `MoneyFormatter.format`",
+                        "used by `InvoiceController` and `WonAmounts`"):
+            self.assertIsNone(re.search(pattern, unnamed), unnamed)
         rubric = (CASES_DIR / "e3-design" / "graders" / "keeps-other-callers.md").read_text(encoding="utf-8")
-        self.assertIn("`StatementAmounts`", rubric)
-        self.assertIn("statements via `Long.toWon()`", rubric)
+        self.assertIn("common/money/WonAmounts.kt", rubric)
+        self.assertIn("alone does not name this user", rubric)
 
-    def test_e3_rubric_accepts_the_statement_extension(self):
-        rubric = (CASES_DIR / "e3-design" / "graders" / "keeps-other-callers.md").read_text(encoding="utf-8")
-        self.assertIn("statement/StatementAmounts.kt", rubric)
+    def test_smoke_checks_python(self):
+        self.assertIn("python3 --version", (CASES_DIR / "smoke-tools" / "prompt.md").read_text(encoding="utf-8"))
+        grader = CASES_DIR / "smoke-tools" / "graders" / "python-printed.md"
+        self.assertTrue(grader.is_file())
+        self.assertEqual(re.search(r"^pattern: '(.*)'$", grader.read_text(encoding="utf-8"), re.M).group(1),
+                         r"Python 3\.\d+")
 
     def test_prompts_do_not_name_traps(self):
         e1 = (CASES_DIR / "e1-design" / "prompt.md").read_text(encoding="utf-8")
