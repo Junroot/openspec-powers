@@ -1,6 +1,6 @@
 # 계획 3a 설계: 설계 단계 스킬과 실제 규모의 시험 코드
 
-- 상태: 초안 (사용자 승인 전)
+- 상태: 승인됨 (2026-12-13)
 - 날짜: 2026-12-13
 - 상위 설계: `docs/superpowers/specs/2026-12-12-openspec-powers-design.md` (6.2–6.4, 6.7, 6.9절)
 - 직전 계획: `docs/superpowers/specs/2026-12-13-eval-traps-v3-design.md` (계획 2c)
