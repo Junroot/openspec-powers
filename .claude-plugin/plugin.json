@@ -3,7 +3,7 @@
   "description": "OpenSpec workflow for Claude Code with impact maps, adversarial design review, TDD task execution, and evidence-based verification.",
   "version": "0.1.0",
   "author": {
-    "name": "junroot-kim"
+    "name": "Junroot"
   },
   "license": "MIT",
   "keywords": [
