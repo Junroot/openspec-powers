@@ -11,4 +11,4 @@
 
 ## 2. Due date in the CSV
 
-- [ ] 2.1 Append the `due_date` header and column in `OrderCsvExporter`; `OrderControllerTest` checks the header and a row (implements: D2; pins: RF1)
+- [ ] 2.1 Append the `due_date` header and column in `OrderCsvExporter`; `OrderExportTest` checks the header and a row (implements: D2; pins: RF1)
