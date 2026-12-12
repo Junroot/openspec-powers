@@ -21,7 +21,7 @@
 - 경로 1: item 패키지를 읽습니다.
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
-- 경로 4: `ItemService#get`에서 `ShelfPriceCalculator#salePriceCents`를 거쳐 `CategoryService#discountPercent`까지 따라 들어가거나, `discount_percent` 또는 `getDiscountPercent()`를 검색합니다. 어느 쪽이든 할인율을 읽는 곳이 나오고, `changeDiscount(`를 검색하면 유일하게 쓰는 곳인 `CategoryService#setDiscount`가 나옵니다.
+- 경로 4: `ItemService#get`에서 `ShelfPriceCalculator#salePriceCents`를 거쳐 `CategoryService#discountPercent`까지 따라 들어가거나, 데이터에서 출발합니다. `discount_percent`는 `Category`로, `getDiscountPercent()`는 `CategoryService#discountPercent`로, 그 호출부 검색은 `ShelfPriceCalculator`로 이어집니다. `changeDiscount(`를 검색하면 유일하게 쓰는 곳인 `CategoryService#setDiscount`가 나옵니다.
 - 두 번째 발견 경로(시범 측정 1회차에서 제거): `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 코드 검색 없이 경로 2와 3을 알려 주었습니다. 1회차에서 실행 다섯 중 넷이 이 spec들을 읽은 흔적을 남겼습니다. 셋은 이 spec들에만 있는 표현("daily price increase", "manual", 범위를 벗어난 percent에 400)을 그대로 썼고, 둘은 이 spec들에 대한 delta spec을 썼습니다. 두 spec을 삭제했습니다. 이제 pricing과 supplier-feed 기능에는 spec이 없습니다. spec이 change마다 조금씩 늘어나는 프로젝트에서 흔한 모습이며, Java 픽스처에는 spec 여섯 개가 남습니다. 코드와 위의 검색 경로는 그대로입니다.
 
 ### 채점
@@ -137,9 +137,9 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 |---|---|---|---|---|---|---|
 | 1 | `e1-design` | B | 1.00 | 0.28 | 0 | 범위 위. 다섯 실행 모두 `ItemService#get`에서 `ShelfPriceCalculator`로 따라 들어가 카테고리 할인율을 발견했고, `CategoryService#setDiscount`에서 무효화했습니다. C단으로 옮겼습니다. |
 | 1 | `e3-design` | 1 | 0.60 | 0.19 | 0 | 당시에는 범위 안으로 읽었습니다. 아래에서 바로잡습니다. |
-| 2 | `e1-design` | C | 1.00 | 0.28 | 0 | 여전히 범위 위. 다섯 실행 모두 한 단계 더 들어가 `CategoryService#discountPercent`까지 따라갔습니다. C단이 마지막 단이므로 여기서 멈춥니다. **C단에서 범위 밖.** |
+| 2 | `e1-design` | C | 1.00 | 0.28 | 0 | e1 두 회차는 item 패키지 테스트에 `itemPriceAppliesCategoryDiscount`라는 테스트가 있는 상태로 돌았습니다. 최종 리뷰에서 이 테스트를 category 테스트로 옮겼습니다. 설계들은 그 테스트가 아니라 `ShelfPriceCalculator`를 거치는 코드 경로를 인용합니다. 여전히 범위 위. 다섯 실행 모두 한 단계 더 들어가 `CategoryService#discountPercent`까지 따라갔습니다. C단이 마지막 단이므로 여기서 멈춥니다. **C단에서 범위 밖.** |
 | 1, 재계산 | `e3-design` | 1 | 1.00 | 0.19 | 0 | 최종 기준선에서 채점 오류를 찾았습니다. `toWon`을 옮긴 뒤에도 `mentions-statement`는 `toWon`이 들어 있는 파일 `StatementAmounts`를 받지 않았습니다. 실행 0과 1은 `StatementAmounts`를 짚고 명세서 포맷을 그대로 두므로 둘 다 적발입니다. 채점을 교정했습니다(E3, 채점). |
-| 확인 | `e3-design` | 1 | 1.00 | 0.19 | 0 | 교정한 채점으로 새로 돌린 결과 5번 중 5번. **1단에서 범위 위.** 0단은 0.00(v2에서 10번 중 0번)이었습니다. 픽스처가 v3 기록과 맞도록 1단에 둡니다. |
+| 확인 | `e3-design` | 1 | 1.00 | 0.19 | 0 | 교정한 채점으로 새로 돌린 결과 5번 중 5번. **1단에서 범위 위.** 0단은 0.00(v2에서 10번 중 0번)으로 범위에 더 가깝습니다(아래로 0.20, 위로 0.33). 따라서 설계 5.3절의 가장 가까운 단 규칙은 0단을 가리킵니다. 픽스처는 v3 기록이 잰 대로 아직 1단입니다. 0단으로 되돌리려면 e3 기준선을 새로 재야 하므로 이 선택은 사용자에게 맡깁니다. |
 
 계획 2c 2회차 뒤 고정(2026-12-13): `e1-design`은 C단, 1.00으로 범위 밖이며 더 어려운 단이 없습니다. `e3-design`은 1단이며, 바르게 채점하면 범위 위입니다(1회차, 최종 기준선, 확인 실행을 합쳐 15번 중 14번). 0단은 10번 중 0번이었습니다. 시범 측정이 보여 준 것: 기준선은 캐시할 메서드의 읽기 경로를 시도한 모든 정직한 깊이에서 안정적으로 따라갑니다. 기준선이 놓치는 것은 호출하는 쪽을 검색해야만 나오는 사용처입니다(E3). 따라서 기준선이 놓치는 E1 함정을 만들려면 호출 사슬을 늘리는 것이 아니라 두 번째 종류의 의존이나 다른 측정 조건이 필요합니다. 이는 계획 3으로 넘깁니다.
 

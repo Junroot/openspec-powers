@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.catalog.item.Item;
+import com.example.catalog.item.ItemRepository;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -22,6 +25,9 @@ class CategoryControllerTest {
 
     @Autowired
     CategoryRepository categoryRepository;
+
+    @Autowired
+    ItemRepository itemRepository;
 
     @Test
     void childrenListUnderTheirParent() throws Exception {
@@ -89,5 +95,17 @@ class CategoryControllerTest {
     @Test
     void discountForUnknownCategoryIs404() throws Exception {
         setDiscount(999997L, "{\"percent\":10}").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void discountLowersItemPrice() throws Exception {
+        Category category = saved("Seasonal");
+        itemRepository.save(new Item(103L, "Lantern", 1000, Instant.parse("2026-01-02T03:04:05Z"), category.getId()));
+
+        setDiscount(category.getId(), "{\"percent\":15}").andExpect(status().isOk());
+
+        mvc.perform(get("/items/103"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceCents").value(850));
     }
 }

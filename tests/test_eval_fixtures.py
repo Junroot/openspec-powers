@@ -93,6 +93,7 @@ class FixtureTests(unittest.TestCase):
 
     def test_item_package_hides_the_discount(self):
         item_files = [p for p in self.main_java() if self.rel(p).parts[0] == "item"]
+        item_files += list((JAVA / "src" / "test" / "java" / "com" / "example" / "catalog" / "item").glob("*.java"))
         self.assertTrue(item_files)
         for p in item_files:
             self.assertNotIn("discount", p.read_text().lower(), p)

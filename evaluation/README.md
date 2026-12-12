@@ -138,7 +138,7 @@ result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`
 The baseline Plan 3 compares against is `evaluation/records/2026-12-12-baseline-v3`. A record's date is the
 UTC start date of the run. `-v2` marks the eval-cases-v2 fixtures and `-v3` the Plan 2c traps (the first record,
 `2026-12-12-baseline`, measured the earliest fixtures). The v3 `e3-design` results were graded before the
-statement graders were corrected; the answer key gives the corrected rate, and `e3-design` must be re-recorded
-before the arms are compared on it. Any change to the fixtures, approved changes, hidden tests, cases or grading
+statement graders were corrected; the answer key gives the corrected rate. Before the arms are compared on `e3-design`,
+record a separate `e3-design` baseline (`run --arm baseline --case e3-design`) and pass that run dir to `report` with an `e3-design` plugin run, or re-record the whole baseline, because `report` takes one source per arm. Any change to the fixtures, approved changes, hidden tests, cases or grading
 requires re-recording the baseline before the arms are compared, because `report` cannot detect such a
 change.

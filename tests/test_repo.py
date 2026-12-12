@@ -21,6 +21,13 @@ class RepoTest(unittest.TestCase):
         compiled = [f for f in files if "__pycache__/" in f or f.endswith(".pyc")]
         self.assertEqual(compiled, [])
 
+    def test_v3_record_warns_that_e3_grading_is_stale(self):
+        record = REPO_ROOT / "evaluation" / "records" / "2026-12-12-baseline-v3"
+        for name in ("summary.md", "summary.ko.md"):
+            header = (record / name).read_text(encoding="utf-8").split("\n# ")[0]
+            self.assertIn("e3-design", header, name)
+            self.assertIn("answer-key", header, name)
+
     def test_human_docs_have_korean_companion_in_sync(self):
         fence = re.compile(r"^```.*?^```", re.M | re.S)
         for name in HUMAN_DOCS:
