@@ -143,38 +143,72 @@ def _scrub(text: Optional[str]) -> Optional[str]:
     return _ABS_PATH.sub("<path>", text)
 
 
+def kept_root(trace) -> Optional[Path]:
+    """The kept sandbox root for a trace path, or None unless it looks exactly like `<abs>/e-*/out/trace.jsonl`.
+
+    Nothing is chmod-ed or deleted for a path that fails this check. `sealed` is only stat-ed, which needs
+    no permission on it, because the root itself is traversable.
+    """
+    if not isinstance(trace, str) or not trace:
+        return None
+    path = Path(trace)
+    if not path.is_absolute() or path.name != "trace.jsonl" or path.parent.name != "out" or len(path.parts) < 4:
+        return None
+    root = path.parents[1]
+    if not root.name.startswith("e-") or root.is_symlink() or not (root / "sealed").is_dir():
+        return None
+    return root
+
+
+def _record(arm, name, index, entry, graders, error, info, rel, graded, spec) -> dict:
+    return {
+        "arm": arm, "case": name, "index": index, "score": entry.get("score"), "graders": graders,
+        "error": error, "cost_usd": entry.get("costUsd"), "duration_s": entry.get("durationSeconds"),
+        "turns": entry.get("turns"), "tokens": info.tokens, "models": info.models, "workspace": rel,
+        "grade": graded,
+        "caught": info.tokens is not None and graded is not None and caught(spec, graders, graded),
+    }
+
+
 def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Path, grade=grade_workspace) -> List[dict]:
+    """One record per run. A run whose trace path is missing or not a valid kept root is recorded with an
+    `error`, tokens None and caught False; it is never graded, and nothing at that path is touched."""
     doc = json.loads(Path(aggregate).read_text(encoding="utf-8"))
     runs = []
     for case in doc.get("cases", []):
         for index, entry in enumerate((case.get("arms") or {}).get("with") or []):
             runs.append((case["name"], index, entry))
-    roots = [Path(entry["tracePath"]).parents[1] for _n, _i, entry in runs if entry.get("tracePath")]
     records = []
+    roots = []  # type: List[Path]
+    for _name, _index, entry in runs:
+        root = kept_root(entry.get("tracePath"))
+        if root is not None and root not in roots:
+            roots.append(root)
     try:
         for name, index, entry in runs:
-            trace = entry.get("tracePath")
-            root = Path(trace).parents[1] if trace else None
-            if root is not None:
-                _make_writable(root)
-                _make_writable(root / "sealed")
-            info = parse_trace(Path(trace)) if trace else TraceInfo()
-            check_arm(arm, info.plugins)
             spec = case_by_name(name)
-            workspace = root / "sealed" / "home" / "cwd" if root is not None else Path("/nonexistent")
+            graders = _grader_results(entry.get("graders"))
+            trace = entry.get("tracePath")
+            root = kept_root(trace)
+            if root is None:
+                why = "no trace" if not trace else "trace path is not a kept sandbox"
+                error = _scrub(entry.get("error")) or why
+                records.append(_record(arm, name, index, entry, graders, error, TraceInfo(), None, None, spec))
+                continue
+            _make_writable(root)
+            _make_writable(root / "sealed")
+            info = parse_trace(Path(trace))
+            check_arm(arm, info.plugins)
+            workspace = root / "sealed" / "home" / "cwd"
             dest = Path(artifacts) / name / str(index)
+            rel = os.path.relpath(str(dest), str(Path(artifacts).parent))
+            error = _scrub(entry.get("error"))
+            if not workspace.is_dir():
+                records.append(_record(arm, name, index, entry, graders, error or "workspace missing", info, None, None, spec))
+                continue
             _copy_artifacts(workspace, dest)
             graded = grade(workspace, spec, repo, tool_dir)
-            graders = _grader_results(entry.get("graders"))
-            records.append({
-                "arm": arm, "case": name, "index": index, "score": entry.get("score"), "graders": graders,
-                "error": _scrub(entry.get("error")), "cost_usd": entry.get("costUsd"),
-                "duration_s": entry.get("durationSeconds"), "turns": entry.get("turns"),
-                "tokens": info.tokens, "models": info.models,
-                "workspace": os.path.relpath(str(dest), str(Path(artifacts).parent)),
-                "grade": graded,
-                "caught": info.tokens is not None and caught(spec, graders, graded),
-            })
+            records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec))
     finally:
         for root in roots:
             _remove(root)

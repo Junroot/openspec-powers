@@ -192,6 +192,124 @@ class CollectTest(CollectBase):
         self.assertFalse(collect.caught(date, {}, {"date": dict(ok, old_api_added=1)}))
 
 
+class GuardTest(CollectBase):
+    def _sentinel(self):
+        keep = self.kept / "precious"
+        keep.mkdir()
+        (keep / "file.txt").write_text("keep", encoding="utf-8")
+        os.chmod(str(keep), 0o555)
+        return keep
+
+    def _assert_untouched(self, keep, mode=0o555):
+        self.assertTrue((keep / "file.txt").is_file())
+        self.assertEqual(keep.stat().st_mode & 0o777, mode)
+
+    def _bad_run(self, trace_path):
+        agg = self.aggregate([("e4-design", [self.entry(self.kept, tracePath=trace_path)])])
+        return self.run_collect(agg)
+
+    def test_trace_directly_under_parent_deletes_nothing(self):
+        keep = self._sentinel()
+        records = self._bad_run(str(self.kept / "e-x" / "trace.jsonl"))  # root would be self.kept
+        self.assertTrue(keep.exists())
+        self._assert_untouched(keep)
+        self.assertEqual((records[0]["tokens"], records[0]["caught"]), (None, False))
+        self.assertTrue(records[0]["error"])
+
+    def test_relative_and_bare_trace_paths_delete_nothing(self):
+        keep = self._sentinel()
+        cwd = os.getcwd()
+        os.chdir(str(self.kept))
+        try:
+            for bad in ("out/trace.jsonl", "trace.jsonl", "/trace.jsonl", "/out/trace.jsonl"):
+                records = self._bad_run(bad)
+                self.assertEqual((records[0]["tokens"], records[0]["caught"]), (None, False), bad)
+                self.assertTrue(records[0]["error"], bad)
+        finally:
+            os.chdir(cwd)
+        self.assertTrue(self.kept.exists())
+        self._assert_untouched(keep)
+
+    def test_valid_name_without_sealed_is_not_touched(self):
+        root = self.kept / "e-nosealed"
+        (root / "out").mkdir(parents=True)
+        (root / "out" / "trace.jsonl").write_text("{}", encoding="utf-8")
+        os.chmod(str(root), 0o555)
+        records = self._bad_run(str(root / "out" / "trace.jsonl"))
+        self.assertTrue((root / "out" / "trace.jsonl").is_file())
+        self.assertEqual(root.stat().st_mode & 0o777, 0o555)
+        self.assertFalse(records[0]["caught"])
+
+    def test_invalid_path_does_not_stop_other_runs(self):
+        good = self.make_run("trace-baseline.jsonl")
+        agg = self.aggregate([("e4-design", [self.entry(good), self.entry(self.kept, tracePath="trace.jsonl")])])
+        records = self.run_collect(agg)
+        self.assertEqual(len(records), 2)
+        self.assertIsNotNone(records[0]["tokens"])
+        self.assertIsNone(records[1]["tokens"])
+        self.assertFalse(good.exists())
+
+
+class MissingTraceTest(CollectBase):
+    def test_run_without_trace_is_recorded_and_others_collected(self):
+        good = self.make_run("trace-baseline.jsonl")
+        graded = []
+        agg = self.aggregate([("e1-impl", [
+            self.entry(good),
+            self.entry(good, tracePath=None, error="timed out after 300s", score=0.0),
+        ])])
+        records = self.run_collect(agg, grade=lambda ws, spec, repo, tool: graded.append(spec.name) or {})
+        self.assertEqual(len(records), 2)
+        self.assertEqual(graded, ["e1-impl"])
+        self.assertIsNotNone(records[0]["tokens"])
+        bad = records[1]
+        self.assertEqual((bad["tokens"], bad["caught"], bad["error"]), (None, False, "timed out after 300s"))
+        self.assertIsNone(bad["grade"])
+        self.assertEqual(bad["index"], 1)
+
+
+class RunSuiteTest(unittest.TestCase):
+    def test_run_suite_with_injected_runners(self):
+        from datetime import datetime, timezone
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        out_dir, tool_dir = tmp / "out", tmp / "tools"
+        calls, seen = [], {}
+        records = [{"arm": "plugin", "case": "e4-design", "index": 0, "caught": True}]
+
+        def fake_run(cmd, **kw):
+            calls.append((cmd, kw))
+            run_dir = Path(cmd[cmd.index("--output-dir") + 1])
+            (run_dir / "aggregate-result.json").write_text(json.dumps(
+                {"partial": True, "claudeVersion": "9.9.9", "costUsd": 1.5, "startedAt": "2026-12-12T01:02:03Z",
+                 "cases": []}), encoding="utf-8")
+
+        def fake_collect(aggregate, arm, repo, tdir, artifacts):
+            seen.update(arm=arm, tool_dir=tdir, artifacts=artifacts)
+            return records
+
+        args = runner.argparse.Namespace(arm="plugin", max_cost_usd=2.0, runs=3, model="haiku", judge_model="sonnet",
+                                         concurrency=2, case=None, smoke=False, jdk=None, tool_dir=str(tool_dir))
+        msgs = []
+        code = runner.run_suite(
+            args, run=fake_run, out=msgs.append, collect_fn=fake_collect, out_dir=out_dir,
+            now=datetime(2026, 12, 12, 3, 4, 5, tzinfo=timezone.utc),
+            build_plugin=lambda dest: "2.4.0", make_suite=lambda arm, o, repo, t, smoke=False: o / ("suite-" + arm))
+        self.assertEqual(code, 0)
+        cmd, kw = calls[0]
+        self.assertTrue(kw["env"]["PATH"].startswith(str(tool_dir / "jdk" / "bin") + os.pathsep))
+        self.assertEqual(kw["env"]["JAVA_HOME"], str(tool_dir / "jdk"))
+        run_dir = out_dir / "runs" / "20261212T030405Z-plugin"
+        self.assertEqual(Path(cmd[cmd.index("--output-dir") + 1]), run_dir)
+        self.assertEqual(seen["artifacts"], run_dir / "artifacts")
+        lines = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(l) for l in lines], records)
+        meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta, {
+            "arm": "plugin", "model": "haiku", "judge_model": "sonnet", "runs": 3, "claude_version": "9.9.9",
+            "openspec_version": "2.4.0", "started": "2026-12-12T01:02:03Z", "partial": True, "cost_usd": 1.5})
+
+
 class RunCommandTest(unittest.TestCase):
     def test_eval_command_line(self):
         cmd = runner.build_eval_command(Path("/repo"), "evaluation/out/suite-plugin", Path("/out/run"),

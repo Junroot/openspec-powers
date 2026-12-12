@@ -162,17 +162,18 @@ def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, m
     return cmd + ["--allow-tools", "Bash", "Write", "Edit"]
 
 
-def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None) -> int:
+def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None, out_dir=None,
+              build_plugin=build_openspec_plugin, make_suite=build_suite) -> int:
     if not (args.max_cost_usd and args.max_cost_usd > 0):
         out("run: refusing to start without --max-cost-usd > 0")
         return 2
     tool_dir = Path(args.tool_dir)
-    out_dir = REPO / "evaluation" / "out"
+    out_dir = Path(out_dir) if out_dir else REPO / "evaluation" / "out"
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     run_dir = out_dir / "runs" / ("%s-%s" % (stamp, args.arm))
     run_dir.mkdir(parents=True, exist_ok=True)
-    openspec_version = build_openspec_plugin(out_dir / "openspec-skills")
-    suite = build_suite(args.arm, out_dir, REPO, tool_dir, smoke=args.smoke)
+    openspec_version = build_plugin(out_dir / "openspec-skills")
+    suite = make_suite(args.arm, out_dir, REPO, tool_dir, smoke=args.smoke)
     cmd = build_eval_command(REPO, os.path.relpath(str(suite), str(REPO)), run_dir, args.runs, args.model,
                              args.judge_model, args.concurrency, args.max_cost_usd, args.case)
     env = dict(os.environ)
