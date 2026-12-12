@@ -101,6 +101,10 @@ class ScaffoldTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, str(self.tmp), True)
         self.tools = self.tmp / "tools"
+        self.jar = self.tools / "m2" / "org" / "mockito" / "mockito-core" / "5.17.0" / "mockito-core-5.17.0.jar"
+        self.jar.parent.mkdir(parents=True)
+        self.jar.write_bytes(b"")
+        (self.jar.parent / "mockito-core-5.17.0-sources.jar").write_bytes(b"")
         self.suite = build_suite("baseline", self.tmp / "out", REPO, self.tools)
 
     def _scaffold(self, name: str) -> Path:
@@ -125,8 +129,11 @@ class ScaffoldTest(unittest.TestCase):
         self.assertTrue((ws / "openspec" / "changes" / "add-item-cache" / "design.md").is_file())
         self.assertIn(str(self.tools / "m2"), (ws / ".mvn" / "maven.config").read_text(encoding="utf-8"))
         self.assertFalse((ws / "target").exists())
-        self.assertEqual((self.home / ".mavenrc").read_text(encoding="utf-8"),
-                         "export JAVA_HOME=%s/jdk\n" % self.tools)
+        self.assertEqual((self.home / ".mavenrc").read_text(encoding="utf-8").splitlines(), [
+            "export JAVA_HOME=%s/jdk" % self.tools,
+            'export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-javaagent:%s -Djava.io.tmpdir=$TMPDIR"' % self.jar,
+        ])
+
         status = subprocess.run(
             ["python3", str(REPO / "scripts" / "osp_cli.py"), "approval-status", "openspec/changes/add-item-cache"],
             cwd=str(ws), capture_output=True, text=True,
@@ -135,6 +142,16 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(status.stdout.strip(), "fresh")
         state = json.loads((ws / ".openspec-powers" / "state.json").read_text(encoding="utf-8"))
         self.assertEqual((state["change"], state["path"]), ("add-item-cache", "full"))
+
+    def test_scaffold_fails_without_mockito_jar(self):
+        self.jar.unlink()
+        (self.jar.parent / "mockito-core-5.17.0-sources.jar").unlink()
+        ws = self.tmp / "ws-nojar"
+        ws.mkdir()
+        done = subprocess.run(["bash", str(self.suite / "e1-impl" / "scaffold.sh")], cwd=str(ws), capture_output=True,
+                              text=True, env=dict(os.environ, HOME=str(self.tmp)))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("mockito-core", done.stderr)
 
     def test_scaffold_light_case_is_not_approved(self):
         ws = self._scaffold("e3-impl")

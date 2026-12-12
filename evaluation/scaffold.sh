@@ -18,8 +18,16 @@ fi
 mkdir -p .mvn
 printf '%s\n' '-o' '-Dmaven.repo.local=.m2/repository' "-Dmaven.repo.local.tail=$tool_dir/m2" > .mvn/maven.config
 
-# mvn sources this file, so builds use the tool dir's JDK whatever PATH or rc files say.
-printf 'export JAVA_HOME=%s/jdk\n' "$tool_dir" > "$HOME/.mavenrc"
+# mvn sources ~/.mavenrc: pin the JDK, and make Mockito attach as an agent with a tmpdir the sandbox allows.
+mockito=$(find "$tool_dir/m2/org/mockito/mockito-core" -name 'mockito-core-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null | sort | tail -n 1 || true)
+if [ -z "$mockito" ]; then
+  echo "scaffold: no mockito-core jar under $tool_dir/m2/org/mockito/mockito-core (run preflight to warm the toolchain)" >&2
+  exit 1
+fi
+{
+  printf 'export JAVA_HOME=%s/jdk\n' "$tool_dir"
+  printf '%s\n' "export JAVA_TOOL_OPTIONS=\"\${JAVA_TOOL_OPTIONS:+\$JAVA_TOOL_OPTIONS }-javaagent:$mockito -Djava.io.tmpdir=\$TMPDIR\""
+} > "$HOME/.mavenrc"
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 git init -q
