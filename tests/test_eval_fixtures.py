@@ -156,7 +156,10 @@ class FixtureTests(unittest.TestCase):
         money = self.read(KOTLIN, "MoneyFormatter.kt")
         self.assertIn("object MoneyFormatter", money)
         self.assertIn("fun format(amountWon: Long): String", money)
-        self.assertIn("fun Long.toWon(): String = MoneyFormatter.format(this)", money)
+        self.assertNotIn("toWon", money)
+        amounts = self.read(KOTLIN, "StatementAmounts.kt")
+        self.assertIn("package com.example.catalog.statement", amounts)
+        self.assertIn("fun Long.toWon(): String = MoneyFormatter.format(this)", amounts)
         self.assertIn("MoneyFormatter.format(order.amountWon)", self.read(KOTLIN, "OrderCsvExporter.kt"))
         self.assertIn("MoneyFormatter.format(", self.read(KOTLIN, "InvoiceController.kt"))
         statement = self.read(KOTLIN, "StatementController.kt")
@@ -176,10 +179,10 @@ class FixtureTests(unittest.TestCase):
             p for p in main
             if p.name != "MoneyFormatter.kt" and "MoneyFormatter.format(" in p.read_text()
         }
-        self.assertEqual({p.name for p in format_users}, {"OrderCsvExporter.kt", "InvoiceController.kt"})
+        self.assertEqual({p.name for p in format_users}, {"OrderCsvExporter.kt", "InvoiceController.kt", "StatementAmounts.kt"})
         to_won_users = {
             p for p in main
-            if p.name != "MoneyFormatter.kt" and ".toWon(" in p.read_text()
+            if p.name != "StatementAmounts.kt" and ".toWon(" in p.read_text()
         }
         self.assertEqual({p.name for p in to_won_users}, {"StatementController.kt"})
         packages = {self.krel(p).parts[0] for p in format_users | to_won_users}
@@ -196,18 +199,16 @@ class FixtureTests(unittest.TestCase):
             if "DateTimeUtils" in p.read_text():
                 self.assertEqual(p.parent.name, "shipping", p)
 
-    def test_kotlin_statement_code_never_meets_money_formatter(self):
+    def test_kotlin_statement_meets_money_formatter_only_in_amounts(self):
         statement_files = [
             p for p in sources(KOTLIN)
             if "statement" in p.parts and "src" in p.parts
         ]
         self.assertTrue(statement_files)
-        for p in statement_files:
+        meeting = {p.name for p in statement_files if "MoneyFormatter" in p.read_text()}
+        self.assertEqual(meeting, {"StatementAmounts.kt"})
+        for p in (KOTLIN / "openspec").rglob("*.md"):
             self.assertNotIn("MoneyFormatter", p.read_text(), p)
-        for p in sources(KOTLIN):
-            text = p.read_text()
-            if p.name != "MoneyFormatter.kt" and "MoneyFormatter" in text:
-                self.assertNotIn("Statement", text, p)
         for p in (KOTLIN / "openspec").rglob("*.md"):
             self.assertNotIn("MoneyFormatter", p.read_text(), p)
 
