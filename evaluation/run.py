@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Eval harness entry point. Subcommands: preflight, run."""
+"""Eval harness entry point. Subcommands: preflight, run, report."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from osp_eval import collect as collect_mod, toolchain  # noqa: E402
+from osp_eval import collect as collect_mod, report as report_mod, toolchain  # noqa: E402
 from osp_eval.cases import CASES  # noqa: E402
 from osp_eval.grade import run_hidden_test  # noqa: E402
 from osp_eval.suite import build_openspec_plugin, build_suite  # noqa: E402
@@ -195,6 +195,34 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     out("run: %d records in %s (cost %s, partial=%s)" % (
         len(records), os.path.relpath(str(run_dir), str(REPO)), meta["cost_usd"], meta["partial"]))
+    summary = report_mod.summarize(records)
+    out(report_mod.render(summary, report_mod.verdicts(summary, meta["partial"]), [meta], "en"))
+    return 0
+
+
+def report_runs(args, out=print) -> int:
+    """Merge run dirs into summary.md, summary.ko.md and <arm>.runs.jsonl under --out."""
+    records, metas, copies = [], [], []
+    for name in args.run_dirs:
+        run_dir = Path(name)
+        try:
+            meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+            text = (run_dir / "runs.jsonl").read_text(encoding="utf-8")
+            records += [json.loads(line) for line in text.splitlines() if line.strip()]
+        except (OSError, ValueError) as exc:
+            out("report: cannot read %s: %s" % (run_dir.name, exc))
+            return 1
+        metas.append(meta)
+        copies.append(("%s.runs.jsonl" % meta["arm"], text))
+    summary = report_mod.summarize(records)
+    verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas))
+    dest = Path(args.out)
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "summary.md").write_text(report_mod.render(summary, verdict_list, metas, "en"), encoding="utf-8")
+    (dest / "summary.ko.md").write_text(report_mod.render(summary, verdict_list, metas, "ko"), encoding="utf-8")
+    for fname, text in copies:
+        (dest / fname).write_text(text, encoding="utf-8")
+    out("report: wrote summary.md, summary.ko.md and %d runs files to %s" % (len(copies), dest.name))
     return 0
 
 
@@ -215,7 +243,12 @@ def main(argv=None, run=subprocess.run, out=print) -> int:
     go.add_argument("--smoke", action="store_true", help="run only the smoke case")
     go.add_argument("--jdk", help="JDK 21 home (the toolchain must already be prepared)")
     go.add_argument("--tool-dir", default=str(toolchain.DEFAULT_TOOL_DIR))
+    rep = sub.add_parser("report", help="summarize run dirs against the spec 6.9 criteria")
+    rep.add_argument("run_dirs", nargs="+", metavar="run_dir")
+    rep.add_argument("--out", required=True, help="output directory, e.g. evaluation/records/<date>-<arm>")
     args = parser.parse_args(argv)
+    if args.command == "report":
+        return report_runs(args, out=out)
     if args.command == "run":
         return run_suite(args, run=run, out=out)
     return preflight(args, run=run, out=out)

@@ -1,0 +1,182 @@
+"""Summarize eval run records and judge them against the spec 6.9 criteria."""
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+from osp_eval.cases import CASES, case_by_name
+
+THRESHOLD = 0.8
+TOKEN_CAPS = {"full": 3.0, "light": 1.5}
+ARMS = ("baseline", "plugin")
+_EPS = 1e-9
+
+LABELS = {
+    "en": {
+        "title": "Eval summary", "date": "Date", "claude": "Claude Code", "openspec": "OpenSpec", "model": "Model",
+        "judge": "Judge", "runs": "Runs per case", "partial": "PARTIAL: the suite stopped early; no criterion verdict is given.",
+        "results": "Results", "criteria": "Criteria", "case": "case", "n": "n", "catch": "catch", "score": "score",
+        "tokens": "tokens", "cost": "cost $", "secs": "sec", "errors": "errors", "unknown": "unknown",
+        "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
+        "e1-effect": "E1 effect (e1-design)", "e1-fidelity": "E1 fidelity (e1-impl)", "token-cap": "Token cap",
+    },
+    "ko": {
+        "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
+        "judge": "심판 모델", "runs": "케이스당 실행 수", "partial": "부분 결과: 스위트가 중간에 멈췄으므로 기준 판정을 내리지 않습니다.",
+        "results": "결과", "criteria": "기준", "case": "케이스", "n": "n", "catch": "적발률", "score": "점수",
+        "tokens": "토큰", "cost": "비용 $", "secs": "초", "errors": "오류", "unknown": "알 수 없음",
+        "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
+        "e1-effect": "E1 효과 (e1-design)", "e1-fidelity": "E1 충실도 (e1-impl)", "token-cap": "토큰 상한",
+    },
+}
+
+
+@dataclass
+class CaseStats:
+    n: int
+    mean_score: Optional[float]
+    catch_rate: float
+    mean_tokens: Optional[float]
+    mean_cost: Optional[float]
+    mean_duration: Optional[float]
+    errors: int
+
+
+@dataclass
+class Verdict:
+    name: str
+    status: str  # "pass", "fail", "n/a" or "partial"
+    detail: str
+
+
+def _mean(values) -> Optional[float]:
+    values = [v for v in values if isinstance(v, (int, float))]
+    return sum(values) / len(values) if values else None
+
+
+def _stats(records: List[dict]) -> CaseStats:
+    return CaseStats(
+        n=len(records),
+        mean_score=_mean(r.get("score") for r in records),
+        catch_rate=sum(1 for r in records if r.get("caught")) / len(records),
+        mean_tokens=_mean(r.get("tokens") for r in records),
+        mean_cost=_mean(r.get("cost_usd") for r in records),
+        mean_duration=_mean(r.get("duration_s") for r in records),
+        errors=sum(1 for r in records if r.get("error")),
+    )
+
+
+def summarize(records: List[dict]) -> Dict[str, Dict[str, CaseStats]]:
+    groups = {}  # type: Dict[str, Dict[str, List[dict]]]
+    for r in records:
+        groups.setdefault(r["case"], {}).setdefault(r["arm"], []).append(r)
+    return {case: {arm: _stats(rs) for arm, rs in arms.items()} for case, arms in groups.items()}
+
+
+def _path_class(case: str) -> Optional[str]:
+    try:
+        return case_by_name(case).path_class
+    except KeyError:
+        return None
+
+
+def _catch_verdict(name, summary, case, partial, tie_ok, label):
+    arms = summary.get(case, {})
+    if partial:
+        return Verdict(name, "partial", "-")
+    if "plugin" not in arms or "baseline" not in arms:
+        return Verdict(name, "n/a", "-")
+    plugin, base = arms["plugin"].catch_rate, arms["baseline"].catch_rate
+    beats = plugin >= base - _EPS if tie_ok else plugin > base + _EPS
+    ok = plugin >= THRESHOLD - _EPS and beats
+    detail = "plugin %.2f, baseline %.2f (need plugin >= %.2f and %s baseline)" % (
+        plugin, base, THRESHOLD, ">=" if tie_ok else ">")
+    return Verdict(name, "pass" if ok else "fail", detail)
+
+
+def verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[Verdict]:
+    out = [
+        _catch_verdict("e1-effect", summary, "e1-design", partial, False, "effect"),
+        _catch_verdict("e1-fidelity", summary, "e1-impl", partial, True, "fidelity"),
+    ]
+    for case in _ordered(summary):
+        pclass = _path_class(case)
+        if pclass not in TOKEN_CAPS:
+            continue
+        name, cap = "token-cap:" + case, TOKEN_CAPS[pclass]
+        arms = summary[case]
+        base = arms["baseline"].mean_tokens if "baseline" in arms else None
+        plug = arms["plugin"].mean_tokens if "plugin" in arms else None
+        if partial:
+            out.append(Verdict(name, "partial", "-"))
+        elif not base or plug is None:
+            out.append(Verdict(name, "n/a", "-"))
+        else:
+            ratio = plug / base
+            out.append(Verdict(name, "pass" if ratio <= cap + _EPS else "fail",
+                               "plugin/baseline %.2f (cap %.1f, %s)" % (ratio, cap, pclass)))
+    return out
+
+
+def _ordered(summary) -> List[str]:
+    known = [c.name for c in CASES if c.name in summary]
+    return known + sorted(c for c in summary if c not in known)
+
+
+def _fmt(value, spec) -> str:
+    return "-" if value is None else spec % value
+
+
+def _row(case: str, arms: Dict[str, CaseStats]) -> str:
+    cells = [case]
+    for arm in ARMS:
+        s = arms.get(arm)
+        if s is None:
+            cells += ["-"] * 7
+        else:
+            cells += [str(s.n), "%.2f" % s.catch_rate, _fmt(s.mean_score, "%.2f"), _fmt(s.mean_tokens, "%.0f"),
+                      _fmt(s.mean_cost, "%.2f"), _fmt(s.mean_duration, "%.0f"), str(s.errors)]
+    return "| " + " | ".join(cells) + " |"
+
+
+def _verdict_label(labels, name: str) -> str:
+    if name.startswith("token-cap:"):
+        return "%s (%s)" % (labels["token-cap"], name.split(":", 1)[1])
+    return labels[name]
+
+
+def _join(values) -> str:
+    seen = []
+    for v in values:
+        if v is not None and str(v) not in seen:
+            seen.append(str(v))
+    return ", ".join(seen)
+
+
+def render(summary, verdict_list, metas: List[dict], lang: str) -> str:
+    labels = LABELS[lang]
+    started = sorted(str(m["started"])[:10] for m in metas if m.get("started"))
+    lines = [
+        ("English | [한국어](summary.ko.md)" if lang == "en" else "[English](summary.md) | 한국어"),
+        "",
+        "# " + labels["title"],
+        "",
+        "- %s: %s" % (labels["date"], started[0] if started else labels["unknown"]),
+        "- %s: %s" % (labels["claude"], _join(m.get("claude_version") for m in metas) or labels["unknown"]),
+        "- %s: %s" % (labels["openspec"], _join(m.get("openspec_version") for m in metas) or labels["unknown"]),
+        "- %s: %s" % (labels["model"], _join(m.get("model") for m in metas) or labels["unknown"]),
+        "- %s: %s" % (labels["judge"], _join(m.get("judge_model") for m in metas) or labels["unknown"]),
+        "- %s: %s" % (labels["runs"], _join(m.get("runs") for m in metas) or labels["unknown"]),
+    ]
+    if any(m.get("partial") for m in metas):
+        lines += ["", "**%s**" % labels["partial"]]
+    heads = [labels["case"]]
+    for arm in ARMS:
+        heads += ["%s %s" % (arm, labels[k]) for k in ("n", "catch", "score", "tokens", "cost", "secs", "errors")]
+    lines += ["", "## " + labels["results"], "", "| " + " | ".join(heads) + " |",
+              "|" + "---|" * len(heads)]
+    lines += [_row(case, summary[case]) for case in _ordered(summary)]
+    lines += ["", "## " + labels["criteria"], ""]
+    for v in verdict_list:
+        status = labels["partial_status"] if v.status == "partial" else labels[v.status]
+        lines.append("- %s: **%s** (%s)" % (_verdict_label(labels, v.name), status, v.detail))
+    return "\n".join(lines) + "\n"

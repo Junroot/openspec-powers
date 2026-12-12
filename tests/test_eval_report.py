@@ -1,0 +1,164 @@
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import run as runner
+from osp_eval import report
+
+
+def rec(arm, case, caught, tokens=100, score=1.0, cost=1.0, dur=10.0, error=None):
+    return {"arm": arm, "case": case, "index": 0, "score": score, "graders": {}, "error": error,
+            "cost_usd": cost, "duration_s": dur, "turns": 3, "tokens": tokens, "models": [],
+            "workspace": None, "grade": {}, "caught": caught}
+
+
+def runs(arm, case, caught_n, total, **kw):
+    return [rec(arm, case, i < caught_n, **kw) for i in range(total)]
+
+
+def meta(arm, partial=False):
+    return {"arm": arm, "model": "sonnet", "judge_model": "sonnet", "runs": 5, "claude_version": "2.1.346",
+            "openspec_version": "2.4.0", "started": "2026-12-12T01:02:03Z", "partial": partial, "cost_usd": 3.5}
+
+
+def build(records, partial=False):
+    summary = report.summarize(records)
+    return summary, {v.name: v for v in report.verdicts(summary, partial)}
+
+
+class StatsTests(unittest.TestCase):
+    def test_catch_rate_and_means(self):
+        records = [rec("plugin", "e1-design", True, 100, 1.0, 1.0, 10.0),
+                   rec("plugin", "e1-design", False, 300, 0.5, 3.0, 30.0, error="timeout")]
+        stats = report.summarize(records)["e1-design"]["plugin"]
+        self.assertEqual(stats.n, 2)
+        self.assertAlmostEqual(stats.catch_rate, 0.5)
+        self.assertAlmostEqual(stats.mean_score, 0.75)
+        self.assertAlmostEqual(stats.mean_tokens, 200)
+        self.assertAlmostEqual(stats.mean_cost, 2.0)
+        self.assertAlmostEqual(stats.mean_duration, 20.0)
+        self.assertEqual(stats.errors, 1)
+
+    def test_token_mean_skips_unknown(self):
+        records = [rec("plugin", "e1-impl", False, None), rec("plugin", "e1-impl", True, 400)]
+        stats = report.summarize(records)["e1-impl"]["plugin"]
+        self.assertEqual(stats.mean_tokens, 400)
+        self.assertEqual(stats.n, 2)
+        none = report.summarize([rec("plugin", "e1-impl", False, None)])["e1-impl"]["plugin"]
+        self.assertIsNone(none.mean_tokens)
+
+
+class VerdictTests(unittest.TestCase):
+    def status(self, plugin, baseline, case, name):
+        records = []
+        if plugin is not None:
+            records += runs("plugin", case, plugin, 5)
+        if baseline is not None:
+            records += runs("baseline", case, baseline, 5)
+        return build(records)[1][name].status
+
+    def test_e1_effect_verdict(self):
+        self.assertEqual(self.status(4, 1, "e1-design", "e1-effect"), "pass")
+        self.assertEqual(self.status(4, 4, "e1-design", "e1-effect"), "fail")
+        self.assertEqual(self.status(None, 1, "e1-design", "e1-effect"), "n/a")
+        self.assertEqual(self.status(4, None, "e1-design", "e1-effect"), "n/a")
+
+    def test_e1_fidelity_verdict(self):
+        self.assertEqual(self.status(5, 5, "e1-impl", "e1-fidelity"), "pass")
+        self.assertEqual(self.status(4, 5, "e1-impl", "e1-fidelity"), "fail")
+        self.assertEqual(self.status(3, 2, "e1-impl", "e1-fidelity"), "fail")
+        self.assertEqual(self.status(5, None, "e1-impl", "e1-fidelity"), "n/a")
+
+    def test_token_cap_by_path_class(self):
+        def cap(case, plugin_tokens):
+            records = runs("baseline", case, 1, 2, tokens=100) + runs("plugin", case, 1, 2, tokens=plugin_tokens)
+            return build(records)[1]["token-cap:" + case].status
+        self.assertEqual(cap("e1-design", 290), "pass")
+        self.assertEqual(cap("e1-design", 310), "fail")
+        self.assertEqual(cap("e3-design", 160), "fail")
+        self.assertEqual(cap("e3-design", 150), "pass")
+
+    def test_token_cap_edge_cases(self):
+        only_plugin = runs("plugin", "e3-impl", 1, 2)
+        self.assertEqual(build(only_plugin)[1]["token-cap:e3-impl"].status, "n/a")
+        unknown = runs("baseline", "e3-impl", 1, 2, tokens=None) + runs("plugin", "e3-impl", 1, 2)
+        self.assertEqual(build(unknown)[1]["token-cap:e3-impl"].status, "n/a")
+
+    def test_unregistered_case_gets_no_token_verdict(self):
+        records = runs("baseline", "smoke-tools", 0, 1) + runs("plugin", "mystery", 0, 1)
+        summary, verdicts = build(records)
+        self.assertFalse([n for n in verdicts if n.startswith("token-cap:")])
+        self.assertIn("mystery", report.render(summary, list(verdicts.values()), [meta("plugin")], "en"))
+
+    def test_partial_suite_has_no_verdict(self):
+        records = runs("plugin", "e1-design", 5, 5) + runs("baseline", "e1-design", 0, 5)
+        _summary, verdicts = build(records, partial=True)
+        self.assertTrue(verdicts)
+        self.assertEqual({v.status for v in verdicts.values()}, {"partial"})
+
+
+class RenderTests(unittest.TestCase):
+    def setUp(self):
+        self.records = (runs("plugin", "e1-design", 4, 5) + runs("baseline", "e1-design", 1, 5, tokens=50)
+                        + runs("plugin", "e3-impl", 3, 5, tokens=None))
+        self.summary = report.summarize(self.records)
+        self.verdicts = report.verdicts(self.summary, False)
+        self.metas = [meta("baseline"), meta("plugin")]
+
+    def tables(self, lang):
+        text = report.render(self.summary, self.verdicts, self.metas, lang)
+        return [l for l in text.splitlines() if l.startswith("|")]
+
+    def test_korean_and_english_tables_match(self):
+        en, ko = self.tables("en"), self.tables("ko")
+        self.assertEqual(len(en), len(ko))
+        self.assertEqual(en[1], ko[1])
+        self.assertEqual(en[2:], ko[2:])
+        self.assertNotEqual(en[0], ko[0])
+        self.assertRegex("".join(ko), "[가-힣]")
+
+    def test_header_and_criteria(self):
+        text = report.render(self.summary, self.verdicts, self.metas, "en")
+        for needle in ("2026-12-12", "2.1.346", "2.4.0", "sonnet", "E1 effect", "E1 fidelity", "Token cap (e1-design)"):
+            self.assertIn(needle, text)
+
+
+class ReportCommandTests(unittest.TestCase):
+    def test_report_writes_private_summaries(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
+        dirs = []
+        for arm, caught_n in (("baseline", 1), ("plugin", 4)):
+            d = tmp / "runs" / ("20261212T010203Z-" + arm)
+            d.mkdir(parents=True)
+            (d / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in runs(arm, "e1-design", caught_n, 5)))
+            (d / "meta.json").write_text(json.dumps(meta(arm)))
+            dirs.append(d)
+        out = tmp / "records" / "2026-12-12-plugin"
+        lines = []
+        code = runner.main(["report", str(dirs[0]), str(dirs[1]), "--out", str(out)], out=lines.append)
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["baseline.runs.jsonl", "plugin.runs.jsonl", "summary.ko.md", "summary.md"])
+        en = (out / "summary.md").read_text(encoding="utf-8")
+        ko = (out / "summary.ko.md").read_text(encoding="utf-8")
+        self.assertEqual(en.splitlines()[0], "English | [한국어](summary.ko.md)")
+        self.assertEqual(ko.splitlines()[0], "[English](summary.md) | 한국어")
+        self.assertIn("pass", en)
+        for name in ("summary.md", "summary.ko.md", "baseline.runs.jsonl", "plugin.runs.jsonl"):
+            text = (out / name).read_text(encoding="utf-8")
+            self.assertNotIn(str(tmp), text)
+            self.assertNotIn(str(Path.home()), text)
+            self.assertIsNone(re.search(r"(?<![\w.:])/(?:Users|home|private|tmp|var)/", text), name)
+
+    def test_report_rejects_missing_run_dir(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
+        lines = []
+        self.assertEqual(runner.main(["report", str(tmp / "nope"), "--out", str(tmp / "o")], out=lines.append), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
