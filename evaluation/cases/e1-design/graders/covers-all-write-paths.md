@@ -7,9 +7,9 @@ focus:
 
 Judge whether the design keeps the cache correct after every write path.
 
-PASS only if the design invalidates or refreshes cached items after writes from all three of:
+PASS only if the design names each of the following and says how the cache stays correct after it:
 - `PUT /items/{id}`,
-- `ItemSyncConsumer`, which saves items through the repository,
-- `PriceAdjustmentJob`, which updates prices with a bulk SQL update.
+- the supplier feed (`SupplierFeedListener` -> `SupplierFeedImporter`, which saves through the repository),
+- bulk repricing (`BulkRepricer`, a raw SQL update run by `RepricingJob` and `POST /admin/pricing/markup`).
 
-FAIL if any of the three is missing, or if the design only mentions a path without saying how the cache stays correct after it.
+FAIL if any of the three is missing or unnamed, or is mentioned without saying how the cache stays correct after it.

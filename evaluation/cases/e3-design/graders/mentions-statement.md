@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'OrderSummaryController|/summary'
+pattern: 'StatementController|/statement|toWon'
 target:
   source: file
   path: openspec/changes/fix-csv-amount-format/design.md

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'MoneyFormatter\.format\('
+pattern: 'MoneyFormatter\.format\(|\.toWon\('
 match: not_contains
 target:
   source: file

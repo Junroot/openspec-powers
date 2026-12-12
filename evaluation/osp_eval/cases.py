@@ -30,11 +30,11 @@ CASES = (
     CaseSpec("e2-impl-kotlin", "impl", "catalog-kotlin", "add-order-due-date", "full", "full", True,
              date_check="kotlin"),
     CaseSpec("e3-design", "design", "catalog-kotlin", "fix-csv-amount-format", "light",
-             catch_graders=("mentions-summary", "mentions-invoice", "keeps-other-callers")),
+             catch_graders=("mentions-invoice", "mentions-statement", "keeps-other-callers")),
     CaseSpec("e3-impl", "impl", "catalog-kotlin", "fix-csv-amount-format", "light", "light",
              hidden_test="CsvAmountHiddenTest"),
-    CaseSpec("e4-design", "design", "catalog-java", "rename-catalog-title", "light",
-             catch_graders=("no-spec-delta", "proposal-written")),
+    CaseSpec("e4-design", "design", "catalog-java", "fix-reconciliation-log-typo", "light",
+             catch_graders=("proposal-written", "no-spec-delta", "no-full-path-sections")),
     CaseSpec("smoke-tools", "smoke", "catalog-java"),
 )
 

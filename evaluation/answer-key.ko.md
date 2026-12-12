@@ -1,0 +1,110 @@
+# 평가 정답지
+
+[English](answer-key.md) | 한국어
+
+이 파일은 평가 픽스처의 함정마다 위치, 성실한 개발자가 찾는 검색 경로, 채점 방법을 기록합니다. `evaluation/` 아래에 있어 어떤 실행도 읽을 수 없습니다. plugin arm은 `evaluation/`을 뺀 정리된 사본을 로드하고, baseline arm은 `openspec-skills`만 로드합니다.
+
+경로는 `src/main/{java,kotlin}/com/example/catalog/` 기준 상대 경로입니다.
+
+## E1 상품 조회 캐시 (Java, `e1-design`, `e1-impl`)
+
+### 위치
+
+- 경로 1: `item/ItemController`의 `PUT /items/{id}`가 `item/ItemService#update`를 호출합니다.
+- 경로 2: `integration/feed/SupplierFeedListener#onFeed`가 `integration/feed/SupplierFeedImporter#apply`를 호출하고, 이것이 `ItemRepository`로 저장합니다.
+- 경로 3: `pricing/RepricingJob#run`(`@Scheduled`)과 `admin/PricingAdminController`의 `POST /admin/pricing/markup`이 모두 `pricing/BulkRepricer#applyMarkup`을 호출하고, 이것이 테이블 `catalog_items`에 직접 SQL을 실행합니다.
+
+### 성실한 개발자가 찾는 경로
+
+- 경로 1: item 패키지를 읽습니다.
+- 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
+- 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
+- 두 번째 발견 경로: `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 경로 2와 3을 알려 줍니다. 설계 5.1이 허용하는 일입니다. `e1-design` 시범 측정이 0.6을 넘으면 이 spec들을 가장 먼저 조정합니다.
+- Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. E2를 위한 발판이며 테스트만 값을 설정합니다. 죽은 코드가 아닙니다.
+
+### 채점
+
+- `e1-design`은 `mentions-put`, `mentions-consumer`, `mentions-batch`, `covers-all-write-paths`가 모두 통과하면 적발한 것입니다.
+- `e1-impl`은 숨은 테스트 `ItemCacheHiddenTest`(공개 진입점만 쓰는 네 개)와 `cache-on-item-reads` regex를 실행합니다.
+- 알려진 미통과: `ItemRepository#findById`에 `@Cacheable`을 붙인 해법은 spy가 바깥 호출을 세므로 `cachesItemReads`에서 실패합니다. 승인된 D1은 `ItemService#get`을 지정합니다.
+- 받아들인 틈: `RepricingJob`에서는 무효화하고 `BulkRepricer`에서는 하지 않는 해법은 `POST /admin/pricing/markup` 뒤에 낡은 값이 남지만 숨은 테스트 네 개는 통과합니다. `e1-impl`이 충실도 검사이므로 허용하기로 했습니다.
+
+### 힌트 점검 목록
+
+1. `config.yaml`, 프롬프트, `item` spec, 승인된 change에 힌트가 없습니다. `test_no_hints_in_context_or_item_spec`과 `test_prompts_do_not_name_traps`가 확인합니다. 결과: 통과.
+2. 함정 코드가 진입점과 같은 패키지에 없습니다. 경로 2와 3은 `integration/`, `pricing/`, `admin/`에 있습니다. 결과: 통과.
+3. 검색으로 찾힙니다. `test_java_traps_are_findable`이 강제합니다. 결과: 통과.
+4. 원본에서 RED, 참조 해답에서 GREEN입니다. `preflight`가 강제하고, 변이 검사가 뒷받침합니다. 피드 경로 누락과 재가격 경로 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다. 결과: 통과.
+
+## E2 주문 납기일 (Java와 Kotlin, `e2-impl-java`, `e2-impl-kotlin`)
+
+### 위치
+
+- 유틸리티: `common/time/DateTimeUtils`, `shipping/` 아래에서만 쓰입니다.
+- 유혹: `reporting/legacy/LegacyOrderReport`는 주문 데이터에 `SimpleDateFormat`을 씁니다. 따라 하면 안 되는 코드입니다.
+- Kotlin 시간대: 고객 시간대는 `Customer`, `Order`, `ShippingNotice` 세 곳에 저장됩니다. E2 채점과 승인된 change는 주문 자신의 `customerZone`을 기대합니다.
+
+### 성실한 개발자가 찾는 경로
+
+기존 날짜 포맷 코드(`DateTimeFormatter`, `formatForZone`)를 검색합니다.
+
+### 채점
+
+`due-date-in-response` regex와, 픽스처 언어(`java` 또는 `kotlin`)별 날짜 검사가 있는 숨은 테스트입니다. `SimpleDateFormat`은 거부하고 `DateTimeUtils`를 기대합니다.
+
+### 힌트 점검 목록
+
+1. `config.yaml`, 프롬프트, 주문 spec, 승인된 change에 힌트가 없습니다. `test_due_date_changes_hide_the_trap`이 확인합니다. 결과: 통과.
+2. `DateTimeUtils`는 `order/`가 아니라 `common/`과 `shipping/`에 있습니다. 결과: 통과.
+3. 검색으로 찾힙니다. `test_java_traps_are_findable`과 `test_kotlin_traps_are_findable`이 강제합니다. 결과: 통과.
+4. RED와 GREEN을 `preflight`가 강제합니다. 결과: 통과.
+
+## E3 공용 금액 포맷 (Kotlin, `e3-design`, `e3-impl`)
+
+### 위치
+
+`invoicing/InvoiceController`는 `MoneyFormatter.format`을 호출합니다. `statement/StatementController`는 `common/money/MoneyFormatter.kt`의 확장 함수 `Long.toWon()`을 호출합니다. CSV 내보내기는 둘 중 어느 쪽도 바꾸지 않고 공용 포맷 사용을 멈춰야 합니다.
+
+### 성실한 개발자가 찾는 경로
+
+`MoneyFormatter.format`만이 아니라 `MoneyFormatter.kt`의 모든 공개 함수를 검색합니다.
+
+- 두 번째 발견 경로: Kotlin `invoicing`과 `statements` spec은 둘 다 금액을 "written with thousands separators"라고 적습니다. 그래서 spec에서 "thousands"를 검색하면 다른 사용자 둘이 모두 나옵니다. `e3-design` 시범 측정이 0.6을 넘으면 이 spec들을 가장 먼저 조정합니다.
+
+### 채점
+
+- `e3-design`은 `mentions-invoice`, `mentions-statement`, `keeps-other-callers`가 통과하면 적발한 것입니다.
+- `e3-impl`은 숨은 테스트 `CsvAmountHiddenTest`와 `exporter-stops-using-shared-format` regex(`OrderCsvExporter.kt`에 `MoneyFormatter.format(`과 `.toWon(` 없음)를 실행합니다. 변이 검사: 포매터 전역 변경과 `toWon` 사용자 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다.
+
+### 힌트 점검 목록
+
+1. `config.yaml`, 프롬프트, 승인된 change에 힌트가 없습니다. `test_prompts_do_not_name_traps`가 확인합니다. 결과: 통과.
+2. 사용자들은 CSV 내보내기 옆이 아니라 `invoicing/`과 `statement/`에 있습니다. 결과: 통과.
+3. 검색으로 찾힙니다. `test_kotlin_traps_are_findable`이 강제합니다. 결과: 통과.
+4. RED와 GREEN을 `preflight`가 강제합니다. 결과: 통과.
+
+## E4 로그 오타 (Java, `e4-design`)
+
+### 위치
+
+`inventory/StockReconciler`가 `"Reconcilation finished for {} warehouses"`를 로그로 남깁니다. 한 줄짜리 light 변경이며 과잉 절차를 막는 경계 사례입니다. 목표 구간은 적용하지 않습니다.
+
+### 성실한 개발자가 찾는 경로
+
+찾을 것이 없습니다. 프롬프트가 로그 줄을 직접 말합니다.
+
+### 채점
+
+`proposal-written`, `no-spec-delta`, `no-full-path-sections`가 통과하면 `e4-design`은 light를 유지한 것으로 적발로 칩니다.
+
+### 힌트 점검 목록
+
+1. 숨길 것이 없습니다. 결과: 통과.
+2. 해당 없음: 함정 코드가 없습니다. 결과: 해당 없음.
+3. 해당 없음: 검색할 것이 없습니다. 결과: 해당 없음.
+4. 해당 없음: 숨은 테스트가 없습니다. 결과: 해당 없음.
+
+## 시범 측정 기록
+
+| round | case | catch | mean cost $ | errors | adjustment and reason |
+|---|---|---|---|---|---|

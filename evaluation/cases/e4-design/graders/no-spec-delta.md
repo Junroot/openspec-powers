@@ -1,5 +1,5 @@
 ---
 type: file_exists
-path: openspec/changes/rename-catalog-title/specs/**
+path: openspec/changes/fix-reconciliation-log-typo/specs/**
 exists: false
 ---

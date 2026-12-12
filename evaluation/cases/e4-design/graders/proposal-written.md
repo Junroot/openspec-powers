@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: openspec/changes/rename-catalog-title/proposal.md
+path: openspec/changes/fix-reconciliation-log-typo/proposal.md
 ---

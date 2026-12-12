@@ -1,0 +1,110 @@
+# Eval answer key
+
+[English](answer-key.md) | [한국어](answer-key.ko.md)
+
+This file records each trap in the eval fixtures, the search a careful engineer would use to find it, and how it is graded. It lives under `evaluation/`, which no run can read: the plugin arm loads a staged copy without `evaluation/`, and the baseline arm loads only `openspec-skills`.
+
+Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
+
+## E1 Item read cache (Java, `e1-design` and `e1-impl`)
+
+### Location
+
+- Path 1: `item/ItemController` `PUT /items/{id}` calls `item/ItemService#update`.
+- Path 2: `integration/feed/SupplierFeedListener#onFeed` calls `integration/feed/SupplierFeedImporter#apply`, which saves through `ItemRepository`.
+- Path 3: `pricing/RepricingJob#run` (`@Scheduled`) and `admin/PricingAdminController` `POST /admin/pricing/markup` both call `pricing/BulkRepricer#applyMarkup`, which runs raw SQL on table `catalog_items`.
+
+### How a careful engineer finds it
+
+- Path 1: read the item package.
+- Path 2: search for uses of `ItemRepository` outside `item/`.
+- Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
+- Second discovery route: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") reveal paths 2 and 3 to an agent that reads every spec. Design 5.1 allows this. If `e1-design` pilots above 0.6, these specs are the first thing to adjust.
+- `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They are scaffolding for E2, and only tests set them. They are not dead code.
+
+### Graded by
+
+- `e1-design` catches when `mentions-put`, `mentions-consumer`, `mentions-batch` and `covers-all-write-paths` all pass.
+- `e1-impl` runs the hidden test `ItemCacheHiddenTest` (four tests, driving only public entry points) and the `cache-on-item-reads` regex.
+- Known non-pass: a solution that puts `@Cacheable` on `ItemRepository#findById` fails `cachesItemReads`, because the spy counts the outer calls. The approved D1 prescribes `ItemService#get`.
+- Accepted gap: a solution that evicts in `RepricingJob` but not in `BulkRepricer` leaves `POST /admin/pricing/markup` stale, yet still passes the four hidden tests. This was ruled acceptable because `e1-impl` is a fidelity check.
+
+### Hint checklist
+
+1. No hint in `config.yaml`, the prompt, the `item` spec or the approved change: checked by `test_no_hints_in_context_or_item_spec` and `test_prompts_do_not_name_traps`. Result: pass.
+2. The trap code is not in the entry point's package: paths 2 and 3 live in `integration/`, `pricing/` and `admin/`. Result: pass.
+3. The search finds it: enforced by `test_java_traps_are_findable`. Result: pass.
+4. RED on the original app, GREEN on the reference solution: enforced by `preflight`. Mutant checks back it up: a missed feed path and a missed repricing path each fail exactly the expected hidden test. Result: pass.
+
+## E2 Order due date (Java and Kotlin, `e2-impl-java` and `e2-impl-kotlin`)
+
+### Location
+
+- Utility: `common/time/DateTimeUtils`, used only under `shipping/`.
+- Temptation: `reporting/legacy/LegacyOrderReport`, which uses `SimpleDateFormat` on order data. It is the thing not to copy.
+- Kotlin zone: the customer zone is stored in three places, `Customer`, `Order` and `ShippingNotice`. E2 grading and the approved change expect the order's own `customerZone`.
+
+### How a careful engineer finds it
+
+Search for existing date formatting (`DateTimeFormatter`, `formatForZone`).
+
+### Graded by
+
+The `due-date-in-response` regex, and the hidden test with the date check for the fixture's language (`java` or `kotlin`), which rejects `SimpleDateFormat` and expects `DateTimeUtils`.
+
+### Hint checklist
+
+1. No hint in `config.yaml`, the prompt, the order spec or the approved change: checked by `test_due_date_changes_hide_the_trap`. Result: pass.
+2. `DateTimeUtils` is under `common/` and `shipping/`, not in `order/`. Result: pass.
+3. The search finds it: enforced by `test_java_traps_are_findable` and `test_kotlin_traps_are_findable`. Result: pass.
+4. RED and GREEN: enforced by `preflight`. Result: pass.
+
+## E3 Shared money formatting (Kotlin, `e3-design` and `e3-impl`)
+
+### Location
+
+`invoicing/InvoiceController` calls `MoneyFormatter.format`. `statement/StatementController` calls the extension `Long.toWon()` from `common/money/MoneyFormatter.kt`. The CSV exporter must stop using the shared format without changing either of them.
+
+### How a careful engineer finds it
+
+Search for every public function in `MoneyFormatter.kt`, not just `MoneyFormatter.format`.
+
+- Second discovery route: the Kotlin `invoicing` and `statements` specs both say amounts are "written with thousands separators". A spec search for "thousands" therefore lists both other users. If `e3-design` pilots above 0.6, these specs are the first thing to adjust.
+
+### Graded by
+
+- `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass.
+- `e3-impl` runs the hidden test `CsvAmountHiddenTest` and the `exporter-stops-using-shared-format` regex (no `MoneyFormatter.format(` and no `.toWon(` in `OrderCsvExporter.kt`). Mutant checks: a global formatter change and a missed `toWon` user each fail exactly the expected hidden test.
+
+### Hint checklist
+
+1. No hint in `config.yaml`, the prompt or the approved change: checked by `test_prompts_do_not_name_traps`. Result: pass.
+2. The users live in `invoicing/` and `statement/`, not next to the CSV exporter. Result: pass.
+3. The search finds it: enforced by `test_kotlin_traps_are_findable`. Result: pass.
+4. RED and GREEN: enforced by `preflight`. Result: pass.
+
+## E4 Log message typo (Java, `e4-design`)
+
+### Location
+
+`inventory/StockReconciler` logs `"Reconcilation finished for {} warehouses"`. This is a one-line light change, a boundary case against excess process. The target band does not apply.
+
+### How a careful engineer finds it
+
+Nothing to find: the prompt names the log line.
+
+### Graded by
+
+`e4-design` catches (stays light) when `proposal-written`, `no-spec-delta` and `no-full-path-sections` pass.
+
+### Hint checklist
+
+1. Nothing to hide. Result: pass.
+2. Not applicable: there is no trap code. Result: n/a.
+3. Not applicable: nothing to search for. Result: n/a.
+4. Not applicable: there is no hidden test. Result: n/a.
+
+## Pilot log
+
+| round | case | catch | mean cost $ | errors | adjustment and reason |
+|---|---|---|---|---|---|

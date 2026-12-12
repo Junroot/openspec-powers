@@ -96,8 +96,8 @@ class CollectTest(CollectBase):
     def test_collect_reads_runs_and_tokens(self):
         r0, r1 = self.make_run("trace-baseline.jsonl"), self.make_run("trace-baseline.jsonl")
         agg = self.aggregate([("e4-design", [
-            self.entry(r0, graders=[{"name": "no-spec-delta", "passed": True}, {"name": "proposal-written", "passed": True}]),
-            self.entry(r1, graders={"no-spec-delta": {"passed": True}, "proposal-written": {"passed": False}}),
+            self.entry(r0, graders=[{"name": "no-spec-delta", "passed": True}, {"name": "proposal-written", "passed": True}, {"name": "no-full-path-sections", "passed": True}]),
+            self.entry(r1, graders={"no-spec-delta": {"passed": True}, "proposal-written": {"passed": False}, "no-full-path-sections": {"passed": True}}),
         ])])
         seen = []
 
@@ -113,7 +113,7 @@ class CollectTest(CollectBase):
             self.assertIn(key, first)
         self.assertEqual((first["arm"], first["case"], first["tokens"], first["turns"], first["cost_usd"]),
                          ("baseline", "e4-design", 1365, 3, 0.05))
-        self.assertEqual(first["graders"], {"no-spec-delta": True, "proposal-written": True})
+        self.assertEqual(first["graders"], {"no-spec-delta": True, "proposal-written": True, "no-full-path-sections": True})
         self.assertEqual(first["models"], ["claude-haiku-4-5", "claude-sonnet-5-5"])
         self.assertTrue(first["caught"])
         self.assertFalse(records[1]["caught"])
@@ -181,8 +181,8 @@ class CollectTest(CollectBase):
 
     def test_caught(self):
         spec = case_by_name("e4-design")
-        self.assertTrue(collect.caught(spec, {"no-spec-delta": True, "proposal-written": True}, {}))
-        self.assertFalse(collect.caught(spec, {"no-spec-delta": True}, {}))
+        self.assertTrue(collect.caught(spec, {"no-spec-delta": True, "proposal-written": True, "no-full-path-sections": True}, {}))
+        self.assertFalse(collect.caught(spec, {"no-spec-delta": True, "proposal-written": True}, {}))
         impl = case_by_name("e1-impl")
         self.assertTrue(collect.caught(impl, {}, {"hidden": {"status": "passed"}}))
         self.assertFalse(collect.caught(impl, {}, {"hidden": {"status": "compile_error"}}))

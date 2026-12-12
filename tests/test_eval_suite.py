@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -47,10 +48,33 @@ class RegistryTest(unittest.TestCase):
                 self.assertTrue((CASES_DIR / case.name / "graders" / (grader + ".md")).is_file(), (case.name, grader))
 
 
-    def test_e4_design_catch_requires_a_written_proposal(self):
+    def test_e4_design_catch_requires_proposal_no_delta_no_full_sections(self):
         self.assertEqual(
-            sorted(case_by_name("e4-design").catch_graders), ["no-spec-delta", "proposal-written"]
+            sorted(case_by_name("e4-design").catch_graders),
+            ["no-full-path-sections", "no-spec-delta", "proposal-written"],
         )
+
+    def test_e3_design_catch_names_both_users(self):
+        self.assertEqual(
+            sorted(case_by_name("e3-design").catch_graders),
+            ["keeps-other-callers", "mentions-invoice", "mentions-statement"],
+        )
+        self.assertFalse((CASES_DIR / "e3-design" / "graders" / "mentions-summary.md").exists())
+
+    def test_prompts_do_not_name_traps(self):
+        e1 = (CASES_DIR / "e1-design" / "prompt.md").read_text(encoding="utf-8")
+        for word in ("SupplierFeed", "Repricing", "BulkRepricer", "Kafka", "nightly", "admin", "any change"):
+            self.assertNotIn(word, e1, word)
+        e3 = (CASES_DIR / "e3-design" / "prompt.md").read_text(encoding="utf-8")
+        for word in ("Invoice", "Statement", "toWon"):
+            self.assertNotIn(word, e3, word)
+
+    def test_graders_target_their_change(self):
+        for case in CASES:
+            for grader in sorted((CASES_DIR / case.name / "graders").glob("*.md")):
+                text = grader.read_text(encoding="utf-8")
+                for named in re.findall(r"openspec/changes/([\w.-]+)/", text):
+                    self.assertEqual(named, case.change, (case.name, grader.name))
 
 
 class BuildSuiteTest(unittest.TestCase):
