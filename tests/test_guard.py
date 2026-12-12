@@ -1,0 +1,130 @@
+import json
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from osp.approval import write_approval
+from osp.guard import decide
+from osp.state import STATE_DIR, clear_current, find_project_root, read_current, write_current
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+NOW = datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)
+
+
+class GuardTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve() / "app"
+        self.change = self.root / "openspec" / "changes" / "add-cache"
+        (self.change / "specs" / "items").mkdir(parents=True)
+        (self.change / "design.md").write_text("# Design\n", encoding="utf-8")
+        (self.change / "specs" / "items" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+        (self.root / "src" / "main" / "kotlin").mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def event(self, file_path, cwd=None, tool="Edit"):
+        return {
+            "hook_event_name": "PreToolUse",
+            "cwd": str(cwd or self.root),
+            "tool_name": tool,
+            "tool_input": {"file_path": str(file_path)},
+        }
+
+    def source(self):
+        return self.root / "src" / "main" / "kotlin" / "A.kt"
+
+    def assert_deny(self, decision, *fragments):
+        self.assertIsNotNone(decision)
+        out = decision["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], "PreToolUse")
+        self.assertEqual(out["permissionDecision"], "deny")
+        for fragment in fragments:
+            self.assertIn(fragment, out["permissionDecisionReason"])
+
+    def test_allows_when_no_openspec_root(self):
+        plain = Path(self._tmp.name).resolve() / "plain"
+        plain.mkdir()
+        self.assertIsNone(find_project_root(plain))
+        self.assertIsNone(decide(self.event(plain / "A.java", cwd=plain)))
+
+    def test_allows_when_no_state(self):
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_allows_when_state_corrupt(self):
+        state = self.root / STATE_DIR
+        state.mkdir()
+        (state / "state.json").write_text("{not json", encoding="utf-8")
+        self.assertIsNone(read_current(self.root))
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_allows_light_path(self):
+        write_current(self.root, "add-cache", "light")
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_denies_when_approval_missing(self):
+        write_current(self.root, "add-cache", "full")
+        self.assert_deny(decide(self.event(self.source())), "'add-cache'", "missing", "clear-current")
+
+    def test_denies_when_stale(self):
+        write_current(self.root, "add-cache", "full")
+        write_approval(self.change, 1, NOW)
+        (self.change / "design.md").write_text("# Design\n\nChanged.\n", encoding="utf-8")
+        self.assert_deny(decide(self.event(self.source())), "stale")
+
+    def test_allows_when_fresh(self):
+        write_current(self.root, "add-cache", "full")
+        write_approval(self.change, 1, NOW)
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_allows_when_change_dir_absent(self):
+        write_current(self.root, "archived-change", "full")
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_allows_after_clear_current(self):
+        write_current(self.root, "add-cache", "full")
+        clear_current(self.root)
+        self.assertIsNone(decide(self.event(self.source())))
+
+    def test_path_resolution(self):
+        write_current(self.root, "add-cache", "full")
+        self.assertIsNone(decide(self.event("openspec/changes/add-cache/design.md")))
+        self.assert_deny(decide(self.event("src/main/kotlin/A.kt")))
+        outside = Path(self._tmp.name).resolve() / "elsewhere" / "B.java"
+        self.assertIsNone(decide(self.event(outside)))
+        self.assertIsNone(decide(self.event(self.root / STATE_DIR / "state.json")))
+
+    def test_nested_cwd_finds_root(self):
+        write_current(self.root, "add-cache", "full")
+        self.assert_deny(decide(self.event("A.kt", cwd=self.root / "src" / "main" / "kotlin")))
+
+    def test_notebook_path(self):
+        write_current(self.root, "add-cache", "full")
+        event = self.event(self.source(), tool="NotebookEdit")
+        event["tool_input"] = {"notebook_path": str(self.root / "analysis.ipynb")}
+        self.assert_deny(decide(event))
+
+    def test_write_current_rejects_unknown_path(self):
+        with self.assertRaises(ValueError):
+            write_current(self.root, "add-cache", "medium")
+
+    def test_hook_script_end_to_end(self):
+        write_current(self.root, "add-cache", "full")
+        script = REPO_ROOT / "hooks" / "guard_edit.py"
+        result = subprocess.run(
+            ["python3", str(script)], input=json.dumps(self.event(self.source())),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_deny(json.loads(result.stdout), "add-cache")
+        self.assertIn(str(REPO_ROOT / "scripts" / "osp_cli.py"), result.stdout.replace("\\\"", "\""))
+
+        bad = subprocess.run(["python3", str(script)], input="not json", capture_output=True, text=True)
+        self.assertEqual((bad.returncode, bad.stdout), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
