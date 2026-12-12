@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from osp.doctor import doctor
+from osp.state import ensure_git_exclude
 
 
 
@@ -36,6 +37,33 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual((missing["openspec_version"], missing["openspec_ok"]), (None, False))
         self.assertFalse(missing["openspec_root"])
         self.assertNotIn("schemas", missing)
+
+    def project(self, config=None):
+        root = self.home / "app"
+        (root / "openspec").mkdir(parents=True)
+        if config is not None:
+            (root / "openspec" / "config.yaml").write_text(config, encoding="utf-8")
+        return root
+
+    def test_doctor_project_schema(self):
+        report = doctor(self.project("schema: spec-driven\n\ncontext: |\n  Java 21\n"), self.env, run=fake_run("2.4.0"))
+        self.assertEqual((report["project_schema"], report["project_schema_ok"]), ("spec-driven", True))
+
+    def test_doctor_custom_project_schema(self):
+        report = doctor(self.project('schema: "team-custom"\n'), self.env, run=fake_run("2.4.0"))
+        self.assertEqual((report["project_schema"], report["project_schema_ok"]), ("team-custom", False))
+
+    def test_doctor_no_config(self):
+        report = doctor(self.project(), self.env, run=fake_run("2.4.0"))
+        self.assertEqual((report["project_schema"], report["project_schema_ok"]), (None, False))
+        self.assertFalse(doctor(None, self.env, run=fake_run("2.4.0"))["state_excluded"])
+
+    def test_doctor_state_excluded(self):
+        root = self.project("schema: spec-driven\n")
+        subprocess.run(["git", "init", "-q"], cwd=str(root), check=True)
+        self.assertFalse(doctor(root, self.env, run=subprocess.run)["state_excluded"])
+        ensure_git_exclude(root)
+        self.assertTrue(doctor(root, self.env, run=subprocess.run)["state_excluded"])
 
     def test_doctor_detects_superpowers(self):
         config = self.home / "custom-config"

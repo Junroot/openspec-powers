@@ -16,15 +16,21 @@ test-driven task execution, and verification backed by evidence.
 
 ## Set up a project
 
-In your project, ask Claude to set up openspec-powers (or run the `openspec-powers:setup` skill).
-Setup checks for OpenSpec CLI 2.4 or newer, copies the `openspec-powers` and
-`openspec-powers-light` schemas into `openspec/schemas/`, and adds `.openspec-powers/` to
-`.gitignore`. Commit the two schema directories and `.gitignore`.
+openspec-powers is personal. You can use it in any OpenSpec project whose schema is `spec-driven`,
+even if nobody else on the team has the plugin.
 
-The schemas are chosen per change (`openspec new change <name> --schema openspec-powers`), so the
-project's default schema stays `spec-driven` and teammates without the plugin are not affected.
-Teams that want openspec-powers as their default can link `presets/openspec-powers.yaml` with
-`openspec preset add` instead.
+In your project, ask Claude to set up openspec-powers (or run the `openspec-powers:setup` skill).
+Setup checks for OpenSpec CLI 2.4 or newer and the project's schema, then adds `.openspec-powers/`
+to your personal `.git/info/exclude`. Nothing is committed.
+
+- **Changes stay `spec-driven`.** The plugin's extra sections (impact map, reuse map, numbered
+  decisions, review focus) are ordinary sections of design.md, and task annotations such as
+  `(implements: D1)` are part of each task's text. Teammates without the plugin can read, continue,
+  validate, and archive these changes with plain OpenSpec.
+- **Your plugin state stays local.** The current change and design approvals live in
+  `.openspec-powers/`, which git ignores through your personal exclude file.
+- **The design gate applies only to you.** While your current full-path change lacks a fresh
+  design approval, the plugin's hook blocks writing that change's tasks.md and editing source files.
 
 ## Requirements
 
