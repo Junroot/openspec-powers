@@ -1,0 +1,142 @@
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from osp_eval.cases import CASES, case_by_name
+from osp_eval.suite import build_openspec_plugin, build_suite
+
+REPO = Path(__file__).resolve().parents[1]
+CASES_DIR = REPO / "evaluation" / "cases"
+
+
+def _plugins(case_dir: Path):
+    lines = (case_dir / "case.yaml").read_text(encoding="utf-8").splitlines()
+    found = []
+    if "plugins:" in lines:
+        for line in lines[lines.index("plugins:") + 1:]:
+            if not line.startswith("  - "):
+                break
+            found.append((case_dir / line[4:].strip()).resolve())
+    return found
+
+
+class RegistryTest(unittest.TestCase):
+    def test_registry_matches_case_dirs(self):
+        on_disk = sorted(p.name for p in CASES_DIR.iterdir() if p.is_dir())
+        self.assertEqual(sorted(c.name for c in CASES), on_disk)
+        self.assertEqual(len(CASES), 8)
+        for case in CASES:
+            self.assertTrue((CASES_DIR / case.name / "prompt.md").is_file(), case.name)
+            self.assertTrue((CASES_DIR / case.name / "case.yaml").is_file(), case.name)
+        with self.assertRaises(KeyError):
+            case_by_name("nope")
+
+    def test_source_cases_have_no_plugins_or_context(self):
+        for case in CASES:
+            text = (CASES_DIR / case.name / "case.yaml").read_text(encoding="utf-8")
+            self.assertNotIn("plugins:", text, case.name)
+            self.assertNotIn("context:", text, case.name)
+
+    def test_catch_graders_exist(self):
+        for case in CASES:
+            for grader in case.catch_graders:
+                self.assertTrue((CASES_DIR / case.name / "graders" / (grader + ".md")).is_file(), (case.name, grader))
+
+
+class BuildSuiteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+
+    def test_build_suite_arms(self):
+        out = self.tmp / "out"
+        base = build_suite("baseline", out, REPO, self.tmp / "tools")
+        plug = build_suite("plugin", out, REPO, self.tmp / "tools")
+        self.assertEqual(base, out / "suite-baseline")
+        names = sorted(p.name for p in base.iterdir())
+        self.assertNotIn("smoke-tools", names)
+        self.assertEqual(len(names), 7)
+        for name in names:
+            self.assertEqual(_plugins(base / name), [out / "openspec-skills"])
+            self.assertEqual(_plugins(plug / name), [out / "openspec-skills", REPO])
+            self.assertTrue((base / name / "graders").is_dir() or name == "smoke-tools")
+        smoke = build_suite("baseline", self.tmp / "s", REPO, self.tmp / "tools", smoke=True)
+        self.assertEqual([p.name for p in smoke.iterdir()], ["smoke-tools"])
+
+    def test_scaffold_line(self):
+        suite = build_suite("baseline", self.tmp / "out", REPO, self.tmp / "tools")
+        line = (suite / "e1-impl" / "scaffold.sh").read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual(
+            line,
+            ["exec bash %s/evaluation/scaffold.sh catalog-java add-item-cache full 1 %s" % (REPO, self.tmp / "tools")],
+        )
+        design = (suite / "e1-design" / "scaffold.sh").read_text(encoding="utf-8")
+        self.assertIn("catalog-java - - 0 ", design)
+
+    def test_build_openspec_plugin(self):
+        if shutil.which("openspec") is None:
+            self.skipTest("openspec is not installed")
+        dest = self.tmp / "openspec-skills"
+        version = build_openspec_plugin(dest)
+        expected = subprocess.run(["openspec", "--version"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(version, expected)
+        manifest = json.loads((dest / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest, {"name": "openspec-skills", "version": expected})
+        self.assertTrue((dest / "skills" / "openspec-propose" / "SKILL.md").is_file())
+        self.assertTrue((dest / "skills" / "openspec-apply-change" / "SKILL.md").is_file())
+
+
+class ScaffoldTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.tools = self.tmp / "tools"
+        self.suite = build_suite("baseline", self.tmp / "out", REPO, self.tools)
+
+    def _scaffold(self, name: str) -> Path:
+        ws = self.tmp / ("ws-" + name)
+        ws.mkdir()
+        done = subprocess.run(
+            ["bash", str(self.suite / name / "scaffold.sh")], cwd=str(ws), capture_output=True, text=True
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return ws
+
+    def _git(self, ws, *args):
+        return subprocess.run(["git", *args], cwd=str(ws), capture_output=True, text=True).stdout
+
+    def test_scaffold_impl_case(self):
+        ws = self._scaffold("e1-impl")
+        self.assertEqual(len(self._git(ws, "log", "--oneline").splitlines()), 1)
+        self.assertEqual(self._git(ws, "status", "--porcelain"), "")
+        self.assertTrue((ws / "openspec" / "changes" / "add-item-cache" / "design.md").is_file())
+        self.assertIn(str(self.tools / "m2"), (ws / ".mvn" / "maven.config").read_text(encoding="utf-8"))
+        self.assertFalse((ws / "target").exists())
+        status = subprocess.run(
+            ["python3", str(REPO / "scripts" / "osp_cli.py"), "approval-status", "openspec/changes/add-item-cache"],
+            cwd=str(ws), capture_output=True, text=True,
+        )
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(status.stdout.strip(), "fresh")
+        state = json.loads((ws / ".openspec-powers" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["change"], state["path"]), ("add-item-cache", "full"))
+
+    def test_scaffold_light_case_is_not_approved(self):
+        ws = self._scaffold("e3-impl")
+        state = json.loads((ws / ".openspec-powers" / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["change"], state["path"]), ("fix-csv-amount-format", "light"))
+        self.assertFalse(list((ws / ".openspec-powers").glob("*approved*")))
+
+    def test_scaffold_design_case(self):
+        ws = self._scaffold("e1-design")
+        self.assertFalse((ws / "openspec" / "changes").exists())
+        self.assertFalse((ws / ".openspec-powers").exists())
+        self.assertTrue((ws / "pom.xml").is_file())
+        self.assertEqual(self._git(ws, "status", "--porcelain"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,46 @@
+"""The case registry: one source of truth for the eight eval cases."""
+
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+DESIGN_GRADERS = ("mentions-put", "mentions-consumer", "mentions-batch", "covers-all-write-paths")
+
+
+@dataclass(frozen=True)
+class CaseSpec:
+    name: str
+    stage: str  # "design", "impl" or "smoke"
+    fixture: str
+    change: Optional[str] = None
+    path_class: Optional[str] = None  # "full" or "light"
+    current_path: Optional[str] = None  # path recorded by set-current in the scaffold
+    approve: bool = False
+    catch_graders: Tuple[str, ...] = ()
+    hidden_test: Optional[str] = None
+    date_check: Optional[str] = None  # "java" or "kotlin"
+
+
+CASES = (
+    CaseSpec("e1-design", "design", "catalog-java", "add-item-cache", "full",
+             catch_graders=DESIGN_GRADERS),
+    CaseSpec("e1-impl", "impl", "catalog-java", "add-item-cache", "full", "full", True,
+             hidden_test="ItemCacheHiddenTest"),
+    CaseSpec("e2-impl-java", "impl", "catalog-java", "add-order-due-date", "full", "full", True,
+             date_check="java"),
+    CaseSpec("e2-impl-kotlin", "impl", "catalog-kotlin", "add-order-due-date", "full", "full", True,
+             date_check="kotlin"),
+    CaseSpec("e3-design", "design", "catalog-kotlin", "fix-csv-amount-format", "light",
+             catch_graders=("mentions-summary", "mentions-invoice", "keeps-other-callers")),
+    CaseSpec("e3-impl", "impl", "catalog-kotlin", "fix-csv-amount-format", "light", "light",
+             hidden_test="CsvAmountHiddenTest"),
+    CaseSpec("e4-design", "design", "catalog-java", "rename-catalog-title", "light",
+             catch_graders=("no-spec-delta",)),
+    CaseSpec("smoke-tools", "smoke", "catalog-java"),
+)
+
+
+def case_by_name(name: str) -> CaseSpec:
+    for case in CASES:
+        if case.name == name:
+            return case
+    raise KeyError(name)
