@@ -1,4 +1,4 @@
-"""`osp` command line: artifact checks, design approval, current-change state, schema install, doctor."""
+"""`osp` command line: artifact checks, design approval, current-change state, doctor."""
 
 import argparse
 import json
@@ -11,7 +11,6 @@ from typing import List, Optional
 from osp.approval import approval_status, write_approval
 from osp.design_check import check_design
 from osp.doctor import doctor
-from osp.install import ensure_gitignore, install_schemas
 from osp.report import Problem, emit
 from osp.state import clear_current, find_project_root, write_current
 from osp.tasks_check import check_tasks
@@ -88,21 +87,6 @@ def cmd_clear_current(args) -> int:
     return 0
 
 
-def cmd_install_schemas(args) -> int:
-    project = Path(args.project_root).resolve()
-    try:
-        result = install_schemas(PLUGIN_ROOT, project, args.force)
-    except FileNotFoundError as e:
-        return _error(str(e))
-    if ensure_gitignore(project):
-        print("added .openspec-powers/ to .gitignore")
-    for name in result.installed:
-        print("installed: openspec/schemas/%s" % name)
-    for name in result.conflicts:
-        print("conflict: openspec/schemas/%s differs from the shipped schema; rerun with --force to replace it" % name)
-    return 3 if result.conflicts else 0
-
-
 def cmd_doctor(args) -> int:
     report = doctor(_root(args.root), os.environ)
     print(json.dumps(report, indent=2))
@@ -139,11 +123,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("clear-current", help="forget the current change")
     p.add_argument("--root")
     p.set_defaults(func=cmd_clear_current)
-
-    p = sub.add_parser("install-schemas", help="copy the openspec-powers schemas into a project")
-    p.add_argument("project_root")
-    p.add_argument("--force", action="store_true")
-    p.set_defaults(func=cmd_install_schemas)
 
     p = sub.add_parser("doctor", help="report OpenSpec, schema, and Superpowers status as JSON")
     p.add_argument("--root")

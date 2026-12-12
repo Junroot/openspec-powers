@@ -26,9 +26,62 @@ def make_openspec_project(tmp: Path) -> Path:
     return tmp
 
 
-def copy_schemas(project: Path) -> None:
-    target = project / "openspec" / "schemas"
-    target.mkdir(parents=True, exist_ok=True)
-    for src in sorted((REPO_ROOT / "schemas").iterdir()):
-        if src.is_dir():
-            shutil.copytree(src, target / src.name, dirs_exist_ok=True)
+PROPOSAL = """# Proposal
+
+## Why
+
+Item reads are slow under load; caching them cuts p99 latency.
+
+## What Changes
+
+- Cache item reads and evict on every write path.
+
+## Capabilities
+
+### New Capabilities
+- `item-cache`: cached item reads that never serve a value older than the last write
+
+## Impact
+
+ItemService, ItemController, ItemSyncConsumer.
+"""
+
+SPEC = """# Spec Delta
+
+## Purpose
+
+Keeps item reads fast while never serving a value older than the last write.
+
+## ADDED Requirements
+
+### Requirement: Cached item reads
+The system SHALL serve repeated reads of the same item from the cache.
+
+#### Scenario: Second read hits the cache
+- **WHEN** an item is read twice with no write in between
+- **THEN** the second read is served from the cache
+"""
+
+TASKS = """# Tasks
+
+## Global Constraints
+
+- Java 21, Spring Boot 3.3: use java.time, never java.util.Date
+
+## 1. Cache
+
+- [ ] 1.1 Add read-through cache in ItemService; ItemCacheTest (implements: D1; pins: RF1)
+- [ ] 1.2 Evict in ItemController.put and ItemSyncConsumer; EvictionTest (implements: D2; pins: RF2)
+"""
+
+
+def write_plugin_change(project: Path, name: str) -> Path:
+    """Create a full-path-shaped openspec-powers change with the project's default schema."""
+    run([OPENSPEC or "openspec", "new", "change", name], project)
+    change = project / "openspec" / "changes" / name
+    (change / "proposal.md").write_text(PROPOSAL, encoding="utf-8")
+    (change / "specs" / "item-cache").mkdir(parents=True, exist_ok=True)
+    (change / "specs" / "item-cache" / "spec.md").write_text(SPEC, encoding="utf-8")
+    shutil.copy(REPO_ROOT / "tests" / "fixtures" / "design" / "valid.md", change / "design.md")
+    (change / "tasks.md").write_text(TASKS, encoding="utf-8")
+    return change

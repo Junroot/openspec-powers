@@ -6,7 +6,7 @@ from osp.design_check import check_design, decision_ids, review_focus_ids
 from osp.md import parse_table, sections
 
 VALID = (Path(__file__).parent / "fixtures" / "design" / "valid.md").read_text(encoding="utf-8")
-TEMPLATE = (Path(__file__).resolve().parents[1] / "schemas" / "openspec-powers" / "templates" / "design.md").read_text(encoding="utf-8")
+TEMPLATE = (Path(__file__).resolve().parents[1] / "templates" / "design.md").read_text(encoding="utf-8")
 
 
 class DesignCheckTest(unittest.TestCase):

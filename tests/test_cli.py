@@ -9,7 +9,6 @@ from pathlib import Path
 from osp.approval import APPROVAL_FILE
 from osp.cli import main
 from osp.state import read_current
-from tests.helpers import OPENSPEC, make_openspec_project, run
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VALID_DESIGN = Path(__file__).parent / "fixtures" / "design" / "valid.md"
@@ -70,28 +69,12 @@ class CliTest(unittest.TestCase):
         self.assertEqual(call("clear-current", "--root", self.root)[0], 0)
         self.assertIsNone(read_current(self.root))
 
-    def test_cli_install_conflict_exit_code(self):
-        self.assertEqual(call("install-schemas", self.root)[0], 0)
-        (self.root / "openspec" / "schemas" / "openspec-powers-light" / "schema.yaml").write_text("name: x\n", encoding="utf-8")
-        code, out = call("install-schemas", self.root)
-        self.assertEqual(code, 3)
-        self.assertIn("openspec-powers-light", out)
-        self.assertIn(".openspec-powers/", (self.root / ".gitignore").read_text(encoding="utf-8"))
-
     def test_osp_cli_script_runs(self):
         result = subprocess.run(
             ["python3", str(REPO_ROOT / "scripts" / "osp_cli.py"), "approval-status", str(self.change)],
             capture_output=True, text=True,
         )
         self.assertEqual((result.returncode, result.stdout.strip()), (1, "missing"))
-
-    @unittest.skipIf(OPENSPEC is None, "openspec binary not on PATH")
-    def test_cli_end_to_end_with_openspec(self):
-        (self.root / "real").mkdir()
-        project = make_openspec_project(self.root / "real")
-        self.assertEqual(call("install-schemas", project)[0], 0)
-        out = run([OPENSPEC, "schema", "which", "openspec-powers"], project).stdout
-        self.assertIn("Source: project", out)
 
 
 if __name__ == "__main__":
