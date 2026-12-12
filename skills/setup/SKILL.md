@@ -40,9 +40,11 @@ Run commands from the project root (the directory that holds, or will hold, `ope
    - Exit 2: read the error and fix its cause (usually a missing `openspec/` directory, step 3).
 5. **Superpowers.** If `superpowers_installed` is true, tell the user that Superpowers'
    brainstorming and planning skills may fire alongside openspec-powers in this project. If they
-   want only openspec-powers here, offer to add this to the project's `.claude/settings.json`,
-   using the exact `superpowers@...` key from the user's `enabledPlugins` settings:
-   `{"enabledPlugins": {"superpowers@<marketplace>": false}}`. Change the file only after a yes.
+   want only openspec-powers here, offer to turn Superpowers off for themselves in this project by
+   adding each key from `superpowers_plugins` to `.claude/settings.local.json` (personal and not
+   committed), for example `{"enabledPlugins": {"superpowers@claude-plugins-official": false}}`.
+   Merge into the file if it exists. Change it only after a yes. Do not use the shared
+   `.claude/settings.json`: committing it would turn Superpowers off for every teammate.
 6. **Confirm.** Run `doctor --root .` again; both entries under `schemas` should show the plugin
    version.
 7. **Finish.** Tell the user what was installed and to commit `openspec/schemas/openspec-powers`,
@@ -51,6 +53,6 @@ Run commands from the project root (the directory that holds, or will hold, `ope
 ## Rules
 
 - Ask before every action that changes the user's environment or overwrites their files:
-  installing the OpenSpec CLI, `openspec init`, `--force`, and editing `.claude/settings.json`.
+  installing the OpenSpec CLI, `openspec init`, `--force`, and editing `.claude/settings.local.json`.
 - Do not link the schemas as an OpenSpec preset or set them as the project default in
   `openspec/config.yaml`; per-change `--schema` keeps teammates unaffected.

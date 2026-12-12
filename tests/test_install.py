@@ -108,8 +108,11 @@ class DoctorTest(unittest.TestCase):
             {"version": 2, "plugins": {"superpowers@anthropic-plugin-directory": [{}]}}
         ), encoding="utf-8")
         env = dict(self.env, CLAUDE_CONFIG_DIR=str(config))
-        self.assertTrue(doctor(None, env, run=fake_run("2.4.0"))["superpowers_installed"])
-        self.assertFalse(doctor(None, self.env, run=fake_run("2.4.0"))["superpowers_installed"])
+        report = doctor(None, env, run=fake_run("2.4.0"))
+        self.assertTrue(report["superpowers_installed"])
+        self.assertEqual(report["superpowers_plugins"], ["superpowers@anthropic-plugin-directory"])
+        absent = doctor(None, self.env, run=fake_run("2.4.0"))
+        self.assertEqual((absent["superpowers_installed"], absent["superpowers_plugins"]), (False, []))
 
 
 if __name__ == "__main__":

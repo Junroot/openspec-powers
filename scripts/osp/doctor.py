@@ -5,7 +5,7 @@ import platform
 import re
 import subprocess
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Callable, List, Mapping, Optional
 
 from osp.install import SCHEMA_NAMES, VERSION_FILE
 
@@ -24,7 +24,7 @@ def _openspec_version(run: Callable) -> Optional[str]:
     return m.group(0) if m else None
 
 
-def _superpowers_installed(env: Mapping[str, str]) -> bool:
+def _superpowers_plugins(env: Mapping[str, str]) -> List[str]:
     if env.get("CLAUDE_CONFIG_DIR"):
         config = Path(env["CLAUDE_CONFIG_DIR"])
     elif env.get("HOME"):
@@ -34,9 +34,9 @@ def _superpowers_installed(env: Mapping[str, str]) -> bool:
     try:
         data = json.loads((config / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))
         plugins = data.get("plugins", {})
-        return any(str(key).startswith("superpowers@") for key in plugins)
-    except (OSError, ValueError, AttributeError):
-        return False
+        return sorted(str(key) for key in plugins if str(key).startswith("superpowers@"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
 
 
 def _installed_version(project_root: Optional[Path], name: str) -> Optional[str]:
@@ -50,6 +50,7 @@ def _installed_version(project_root: Optional[Path], name: str) -> Optional[str]
 
 def doctor(project_root: Optional[Path], env: Mapping[str, str], run: Callable = subprocess.run) -> dict:
     version = _openspec_version(run)
+    superpowers = _superpowers_plugins(env)
     ok = version is not None and tuple(int(p) for p in version.split(".")) >= MIN_OPENSPEC
     return {
         "openspec_version": version,
@@ -57,5 +58,6 @@ def doctor(project_root: Optional[Path], env: Mapping[str, str], run: Callable =
         "python_version": platform.python_version(),
         "openspec_root": project_root is not None and (project_root / "openspec").is_dir(),
         "schemas": {name: _installed_version(project_root, name) for name in SCHEMA_NAMES},
-        "superpowers_installed": _superpowers_installed(env),
+        "superpowers_installed": bool(superpowers),
+        "superpowers_plugins": superpowers,
     }
