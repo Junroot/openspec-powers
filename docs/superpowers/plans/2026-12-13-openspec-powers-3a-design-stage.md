@@ -27,6 +27,7 @@
     - every class reachable from an endpoint, Kafka listener or `@Scheduled` method;
     - at least 5 spec capabilities;
     - a hint-free `openspec/config.yaml`.
+- **Logs:** `$W` is the plan workspace that `sdd-workspace` prints. Long outputs go there.
 - **JDK:** Maven and `preflight` run with JDK 21 at `/Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home` (the default `java` is 17).
 - **Live spend:** all model-calling runs in this plan together cost at most **$50**.
   - Before each `run`, the amount spent so far plus that run's `--max-cost-usd` must be at most $50. Otherwise stop and ask the user.
@@ -269,7 +270,7 @@ Expected: FAIL / ERROR (no `generate.py`, no json).
 Run: `python3 -m unittest tests.test_eval_fixtures -v 2>&1 | tail -3`
 Expected: `OK`.
 
-Run: `JAVA_HOME=/Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home mvn -q -B -f evaluation/fixtures/catalog-java/pom.xml test > /tmp/3a-mvn.log 2>&1; echo "exit $?"`
+Run: `JAVA_HOME=/Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home mvn -q -B -f evaluation/fixtures/catalog-java/pom.xml test > "$W/mvn-java.log" 2>&1; echo "exit $?"`
 Expected: `exit 0`. Time the run and note the duration in the ledger.
 
 Run: `python3 evaluation/run.py preflight --jdk /Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home 2>&1 | tail -3`
@@ -340,7 +341,7 @@ Expected: FAIL.
 Run: `python3 -m unittest discover -s tests -t . 2>&1 | tail -1`
 Expected: `OK`.
 
-Run: `JAVA_HOME=/Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home mvn -q -B -f evaluation/fixtures/catalog-kotlin/pom.xml test > /tmp/3a-kmvn.log 2>&1; echo "exit $?"`
+Run: `JAVA_HOME=/Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home mvn -q -B -f evaluation/fixtures/catalog-kotlin/pom.xml test > "$W/mvn-kotlin.log" 2>&1; echo "exit $?"`
 Expected: `exit 0`.
 
 Run: `python3 evaluation/run.py preflight --jdk /Users/user/Library/Java/JavaVirtualMachines/temurin-21.0.12/Contents/Home 2>&1 | tail -3`
@@ -369,10 +370,8 @@ Expected:
 Run: `python3 evaluation/run.py run --arm baseline --case e3-design --max-cost-usd 3 --jdk <JDK 21>`
 Expected: 5 records, 0 errors. Read every missed design before ruling.
 - If the rate is in band, freeze.
-- Otherwise, move one rung toward the band and re-run, at most twice. The only rungs are 0 and 1.
-- Then apply the closest-rung rule.
-
-A fixture change is a commit with the message `Move e3 to rung <r> (pilot round <k>)`, with Task 4's tests adjusted to the rung.
+- Otherwise, do not re-run. Rungs 0 (0.00) and 1 (0.93) are already measured: take the closest of the three, and on a tie the easier.
+- If that is not ½, move the extension there in a commit `Move e3 to rung <r> (pilot)`, with Task 4's tests adjusted to the rung. Task 8 then re-runs `e3-design` at that rung for the record.
 
 - [ ] **Step 3: E1 pilot at rung M.**
 
