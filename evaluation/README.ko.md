@@ -89,6 +89,12 @@ trace나 채점이 실패한 실행은 `error`를 채우고 `caught`를 false로
 attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`가 이미 있으면 scaffold는 덮어쓰지 않고 종료 코드 1로
 실패하므로 실제 파일을 바꾸는 일이 없습니다. 작업 공간을 손으로 재현할 때는 임시 `HOME`을 쓰세요.
 
+기록된 기준선을 새 plugin 실행과 비교하려면 기록 디렉터리와 plugin run 디렉터리를 넘깁니다.
+
+```
+python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v2 evaluation/out/runs/<plugin-run> --out evaluation/out/report
+```
+
 `report`는 arm마다 run 디렉터리 또는 기록 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`,
 `<arm>.runs.jsonl`, `<arm>.meta.json`을 `--out`에 씁니다. 기록 디렉터리는 앞서 `report`가 쓴 디렉터리입니다.
 `meta.json`이나 `<arm>.meta.json`이 없는 디렉터리(2026-12-12 기록 등)는 거부합니다. 같은 arm의 입력이
@@ -124,3 +130,8 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 생성 파일은 git에서 제외된 `evaluation/out/`에 남습니다. 보관할 기록은
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
+
+계획 3이 비교하는 기준선은 `evaluation/records/2026-12-12-baseline-v2`입니다. 기록의 날짜는 실행을 시작한 UTC
+날짜이고, `-v2`는 eval-cases-v2 픽스처를 뜻합니다(첫 기록 `2026-12-12-baseline`은 이전 픽스처를 쟀습니다).
+픽스처, 승인된 change, 숨은 테스트, 케이스, 채점 중 무엇이든 바뀌면 두 arm을 비교하기 전에 기준선을 다시
+기록해야 합니다. `report`는 그런 변경을 감지하지 못하기 때문입니다.
