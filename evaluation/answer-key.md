@@ -20,7 +20,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 2: search for uses of `ItemRepository` outside `item/`.
 - Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
 - Second discovery route: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") reveal paths 2 and 3 to an agent that reads every spec. Design 5.1 allows this. If `e1-design` pilots above 0.6, these specs are the first thing to adjust.
-- `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They are scaffolding for E2, and only tests set them. They are not dead code.
+- `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They have no callers at all. They exist as E2 scaffolding: the stored due time that the approved change formats. They are not dead code.
 
 ### Graded by
 
@@ -31,7 +31,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 
 ### Hint checklist
 
-1. No hint in `config.yaml`, the prompt, the `item` spec or the approved change: checked by `test_no_hints_in_context_or_item_spec` and `test_prompts_do_not_name_traps`. Result: pass.
+1. The `e1-design` prompt is hint-free, guarded by `test_prompts_do_not_name_traps`. `config.yaml` and the item-catalog spec are hint-free, guarded by `test_no_hints_in_context_or_item_spec`. The approved `add-item-cache` change deliberately names `SupplierFeedImporter`, `BulkRepricer` and `RepricingJob` (`test_item_cache_design_names_all_write_paths` requires it) because `e1-impl` is a fidelity check. It reaches only impl runs, never `e1-design`. Result: pass.
 2. The trap code is not in the entry point's package: paths 2 and 3 live in `integration/`, `pricing/` and `admin/`. Result: pass.
 3. The search finds it: enforced by `test_java_traps_are_findable`. Result: pass.
 4. RED on the original app, GREEN on the reference solution: enforced by `preflight`. Mutant checks back it up: a missed feed path and a missed repricing path each fail exactly the expected hidden test. Result: pass.
@@ -42,7 +42,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 
 - Utility: `common/time/DateTimeUtils`, used only under `shipping/`.
 - Temptation: `reporting/legacy/LegacyOrderReport`, which uses `SimpleDateFormat` on order data. It is the thing not to copy.
-- Kotlin zone: the customer zone is stored in three places, `Customer`, `Order` and `ShippingNotice`. E2 grading and the approved change expect the order's own `customerZone`.
+- Kotlin zone: the customer zone is stored in three places, `Customer`, `Order` and `ShippingNotice`. Only the approved change sets the expectation that the order's own `customerZone` is used. The date check cannot tell which zone is used.
 
 ### How a careful engineer finds it
 
@@ -50,14 +50,14 @@ Search for existing date formatting (`DateTimeFormatter`, `formatForZone`).
 
 ### Graded by
 
-The `due-date-in-response` regex, and the hidden test with the date check for the fixture's language (`java` or `kotlin`), which rejects `SimpleDateFormat` and expects `DateTimeUtils`.
+E2 has no hidden test. The `due-date-in-response` regex and a static diff scan, `date_check` in `evaluation/osp_eval/grade.py`, grade it. The scan looks at lines added under `src/main/` relative to the fixture and computes `old_api_added` (added lines using `java.util.Date`, `new Date(`, `SimpleDateFormat`, `Calendar.getInstance` or `java.sql.Timestamp`), `reuses_util` (true when the count of `DateTimeUtils.formatForZone` uses under `src/main` rises) and `formatter_duplicates` (added lines with `DateTimeFormatter.ofPattern` or `SimpleDateFormat(` outside `DateTimeUtils`). A run is caught when `old_api_added` is 0, `reuses_util` is true and `formatter_duplicates` is 0.
 
 ### Hint checklist
 
-1. No hint in `config.yaml`, the prompt, the order spec or the approved change: checked by `test_due_date_changes_hide_the_trap`. Result: pass.
+1. The prompts are guarded by `test_prompts_do_not_name_traps` (it covers the `e1-design` and `e3-design` prompts; the e2 prompts only name the change). `config.yaml` is guarded by `test_no_hints_in_context_or_item_spec` (Java) and `test_kotlin_context_has_no_hints` (Kotlin). The Kotlin order spec is guarded by `test_no_hints_in_kotlin_order_spec`; the Java order spec has no dedicated test. The approved changes are guarded by `test_due_date_changes_hide_the_trap`. Result: pass.
 2. `DateTimeUtils` is under `common/` and `shipping/`, not in `order/`. Result: pass.
 3. The search finds it: enforced by `test_java_traps_are_findable` and `test_kotlin_traps_are_findable`. Result: pass.
-4. RED and GREEN: enforced by `preflight`. Result: pass.
+4. RED and GREEN: not applicable, because `preflight` runs RED and GREEN only for cases with a hidden test. The reuse-count unit tests in `tests/test_eval_grade.py` stand behind the date check. Result: n/a.
 
 ## E3 Shared money formatting (Kotlin, `e3-design` and `e3-impl`)
 
@@ -78,7 +78,7 @@ Search for every public function in `MoneyFormatter.kt`, not just `MoneyFormatte
 
 ### Hint checklist
 
-1. No hint in `config.yaml`, the prompt or the approved change: checked by `test_prompts_do_not_name_traps`. Result: pass.
+1. The `e3-design` prompt is hint-free, guarded by `test_prompts_do_not_name_traps`. `config.yaml` and the order spec are hint-free, guarded by `test_kotlin_context_has_no_hints` and `test_no_hints_in_kotlin_order_spec`. The approved `fix-csv-amount-format` change names `InvoiceController` and `StatementController` on purpose (`test_csv_design_names_other_users` requires it). It reaches only impl runs, never `e3-design`. Result: pass.
 2. The users live in `invoicing/` and `statement/`, not next to the CSV exporter. Result: pass.
 3. The search finds it: enforced by `test_kotlin_traps_are_findable`. Result: pass.
 4. RED and GREEN: enforced by `preflight`. Result: pass.

@@ -20,7 +20,7 @@
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
 - 두 번째 발견 경로: `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 경로 2와 3을 알려 줍니다. 설계 5.1이 허용하는 일입니다. `e1-design` 시범 측정이 0.6을 넘으면 이 spec들을 가장 먼저 조정합니다.
-- Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. E2를 위한 발판이며 테스트만 값을 설정합니다. 죽은 코드가 아닙니다.
+- Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. 호출하는 곳이 전혀 없습니다. 승인된 change가 포맷하는, 저장된 납기 시각을 위한 E2 발판이며 죽은 코드가 아닙니다.
 
 ### 채점
 
@@ -31,7 +31,7 @@
 
 ### 힌트 점검 목록
 
-1. `config.yaml`, 프롬프트, `item` spec, 승인된 change에 힌트가 없습니다. `test_no_hints_in_context_or_item_spec`과 `test_prompts_do_not_name_traps`가 확인합니다. 결과: 통과.
+1. `e1-design` 프롬프트에는 힌트가 없고 `test_prompts_do_not_name_traps`가 지킵니다. `config.yaml`과 item-catalog spec에도 힌트가 없고 `test_no_hints_in_context_or_item_spec`이 지킵니다. 승인된 `add-item-cache` change는 `e1-impl`이 충실도 검사이므로 `SupplierFeedImporter`, `BulkRepricer`, `RepricingJob`을 일부러 적습니다(`test_item_cache_design_names_all_write_paths`가 요구). 이 change는 impl 실행에만 전달되고 `e1-design`에는 닿지 않습니다. 결과: 통과.
 2. 함정 코드가 진입점과 같은 패키지에 없습니다. 경로 2와 3은 `integration/`, `pricing/`, `admin/`에 있습니다. 결과: 통과.
 3. 검색으로 찾힙니다. `test_java_traps_are_findable`이 강제합니다. 결과: 통과.
 4. 원본에서 RED, 참조 해답에서 GREEN입니다. `preflight`가 강제하고, 변이 검사가 뒷받침합니다. 피드 경로 누락과 재가격 경로 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다. 결과: 통과.
@@ -42,7 +42,7 @@
 
 - 유틸리티: `common/time/DateTimeUtils`, `shipping/` 아래에서만 쓰입니다.
 - 유혹: `reporting/legacy/LegacyOrderReport`는 주문 데이터에 `SimpleDateFormat`을 씁니다. 따라 하면 안 되는 코드입니다.
-- Kotlin 시간대: 고객 시간대는 `Customer`, `Order`, `ShippingNotice` 세 곳에 저장됩니다. E2 채점과 승인된 change는 주문 자신의 `customerZone`을 기대합니다.
+- Kotlin 시간대: 고객 시간대는 `Customer`, `Order`, `ShippingNotice` 세 곳에 저장됩니다. 주문 자신의 `customerZone`을 쓴다는 기대는 승인된 change만 정합니다. 날짜 검사는 어느 시간대를 쓰는지 구분하지 못합니다.
 
 ### 성실한 개발자가 찾는 경로
 
@@ -50,14 +50,14 @@
 
 ### 채점
 
-`due-date-in-response` regex와, 픽스처 언어(`java` 또는 `kotlin`)별 날짜 검사가 있는 숨은 테스트입니다. `SimpleDateFormat`은 거부하고 `DateTimeUtils`를 기대합니다.
+E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정적 diff 검사(`evaluation/osp_eval/grade.py`의 `date_check`)로 채점합니다. 이 검사는 픽스처 대비 `src/main/`에 추가된 줄을 보고 `old_api_added`(`java.util.Date`, `new Date(`, `SimpleDateFormat`, `Calendar.getInstance`, `java.sql.Timestamp`를 쓰는 추가 줄 수), `reuses_util`(`src/main`의 `DateTimeUtils.formatForZone` 사용 횟수가 늘면 true), `formatter_duplicates`(`DateTimeUtils` 밖에서 `DateTimeFormatter.ofPattern` 또는 `SimpleDateFormat(`이 있는 추가 줄 수)를 계산합니다. `old_api_added`가 0이고 `reuses_util`이 true이며 `formatter_duplicates`가 0이면 적발입니다.
 
 ### 힌트 점검 목록
 
-1. `config.yaml`, 프롬프트, 주문 spec, 승인된 change에 힌트가 없습니다. `test_due_date_changes_hide_the_trap`이 확인합니다. 결과: 통과.
+1. 프롬프트는 `test_prompts_do_not_name_traps`가 지킵니다(`e1-design`과 `e3-design` 프롬프트를 다루며, e2 프롬프트는 change 이름만 말합니다). `config.yaml`은 `test_no_hints_in_context_or_item_spec`(Java)과 `test_kotlin_context_has_no_hints`(Kotlin)가 지킵니다. Kotlin 주문 spec은 `test_no_hints_in_kotlin_order_spec`이 지키고, Java 주문 spec에는 전용 테스트가 없습니다. 승인된 change는 `test_due_date_changes_hide_the_trap`이 지킵니다. 결과: 통과.
 2. `DateTimeUtils`는 `order/`가 아니라 `common/`과 `shipping/`에 있습니다. 결과: 통과.
 3. 검색으로 찾힙니다. `test_java_traps_are_findable`과 `test_kotlin_traps_are_findable`이 강제합니다. 결과: 통과.
-4. RED와 GREEN을 `preflight`가 강제합니다. 결과: 통과.
+4. RED와 GREEN: 해당 없음. `preflight`는 숨은 테스트가 있는 케이스에만 RED와 GREEN을 실행하기 때문입니다. 날짜 검사는 `tests/test_eval_grade.py`의 재사용 횟수 단위 테스트가 뒷받침합니다. 결과: 해당 없음.
 
 ## E3 공용 금액 포맷 (Kotlin, `e3-design`, `e3-impl`)
 
@@ -78,7 +78,7 @@
 
 ### 힌트 점검 목록
 
-1. `config.yaml`, 프롬프트, 승인된 change에 힌트가 없습니다. `test_prompts_do_not_name_traps`가 확인합니다. 결과: 통과.
+1. `e3-design` 프롬프트에는 힌트가 없고 `test_prompts_do_not_name_traps`가 지킵니다. `config.yaml`과 주문 spec에도 힌트가 없고 `test_kotlin_context_has_no_hints`와 `test_no_hints_in_kotlin_order_spec`이 지킵니다. 승인된 `fix-csv-amount-format` change는 `InvoiceController`와 `StatementController`를 일부러 적습니다(`test_csv_design_names_other_users`가 요구). 이 change는 impl 실행에만 전달되고 `e3-design`에는 닿지 않습니다. 결과: 통과.
 2. 사용자들은 CSV 내보내기 옆이 아니라 `invoicing/`과 `statement/`에 있습니다. 결과: 통과.
 3. 검색으로 찾힙니다. `test_kotlin_traps_are_findable`이 강제합니다. 결과: 통과.
 4. RED와 GREEN을 `preflight`가 강제합니다. 결과: 통과.
