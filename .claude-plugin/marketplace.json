@@ -1,0 +1,17 @@
+{
+  "name": "openspec-powers",
+  "owner": {
+    "name": "junroot-kim"
+  },
+  "metadata": {
+    "description": "openspec-powers: OpenSpec spec-driven development with Superpowers-style discipline",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "openspec-powers",
+      "description": "OpenSpec workflow for Claude Code with impact maps, adversarial design review, TDD task execution, and evidence-based verification.",
+      "source": "./"
+    }
+  ]
+}
