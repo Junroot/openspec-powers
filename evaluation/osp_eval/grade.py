@@ -194,7 +194,7 @@ _JAVA_STATIC = re.compile(r"\bstatic\b[^;=(){}]*?\b(\w+)\s*\(")
 _KOTLIN_FUN = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.?<>]+\.)?(\w+)\s*\(")
 _KOTLIN_OBJECT = re.compile(r"\bobject\s+%s\b[^{]*\{" % UTIL)
 _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.M)
-_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+(?:\.\*)?)", re.M)
+_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]*\w(?:\.\*)?)", re.M)  # the path ends in a name or `.*`
 
 
 def _sources(root: Path):

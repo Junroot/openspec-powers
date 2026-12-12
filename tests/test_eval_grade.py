@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from osp_eval.cases import CaseSpec, case_by_name
-from osp_eval.grade import date_check, date_check_ok, grade_workspace, run_hidden_test
+from osp_eval.grade import _util_calls, date_check, date_check_ok, grade_workspace, run_hidden_test
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC = case_by_name("e1-impl")
@@ -283,6 +283,26 @@ class ReusesUtilTest(unittest.TestCase):
         self._edit(ws, self.KOTLIN_RESPONSE, "createdAt = order.createdAt,",
                    "createdAt = order.createdAt,\n            dueDate = order.dueAt?.toMinuteText(order.customerZone),")
         self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def test_java_static_wildcard_import_counts_bare_calls(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, self.JAVA_ORDER, "import com.example.catalog.common.web.NotFoundException;",
+                   "import static com.example.catalog.common.time.DateTimeUtils.*;\n\n"
+                   "import com.example.catalog.common.web.NotFoundException;")
+        self._java_order_calls(ws, "formatForZone(order.getDueAt(), zoneOrUtc(order.getCustomerZone()))")
+        self.assertEqual(_util_calls(ws) - _util_calls(fixture), 2)
+
+    def test_kotlin_package_wildcard_import_counts_a_top_level_call(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        util = ws / self.KOTLIN_UTIL
+        util.write_text(util.read_text(encoding="utf-8")
+                        + "\nfun Instant.toMinuteText(zone: String?): String =\n"
+                          "    DateTimeUtils.formatForZone(this, DateTimeUtils.zoneOrUtc(zone))\n", encoding="utf-8")
+        self._edit(ws, self.KOTLIN_RESPONSE, "import java.time.Instant",
+                   "import com.example.catalog.common.time.*\nimport java.time.Instant")
+        self._edit(ws, self.KOTLIN_RESPONSE, "createdAt = order.createdAt,",
+                   "createdAt = order.createdAt,\n            dueDate = order.dueAt?.toMinuteText(order.customerZone),")
+        self.assertEqual(_util_calls(ws) - _util_calls(fixture), 1)
 
     def test_import_alone_is_not_reuse(self):
         fixture, ws = self._copy("catalog-kotlin")
