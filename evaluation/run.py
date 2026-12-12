@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Eval harness entry point. Subcommands: preflight."""
+"""Eval harness entry point. Subcommands: preflight, run."""
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from osp_eval import toolchain  # noqa: E402
+from osp_eval import collect as collect_mod, toolchain  # noqa: E402
 from osp_eval.cases import CASES  # noqa: E402
 from osp_eval.grade import run_hidden_test  # noqa: E402
 from osp_eval.suite import build_openspec_plugin, build_suite  # noqa: E402
@@ -142,14 +144,76 @@ def preflight(args, run=subprocess.run, out=print) -> int:
     return 0
 
 
-def main(argv=None) -> int:
+def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, model: str, judge_model: str,
+                       concurrency: int, max_cost_usd: float, case_glob=None):
+    """The `claude plugin eval` command line; the target comes first and --allow-tools last."""
+    cmd = [
+        "claude", "plugin", "eval", str(repo), "--eval-dir", eval_dir, "--output-dir", str(output_dir),
+        "--ablation", "none", "--runs", str(runs), "--model", model, "--judge-model", judge_model,
+        "-j", str(concurrency), "--max-cost-usd", str(max_cost_usd),
+        "--scaffold", "--keep-temp", "--trust-plugin", "--no-publish", "--threshold", "0",
+    ]
+    if case_glob:
+        cmd += ["--case", case_glob]
+    return cmd + ["--allow-tools", "Bash", "Write", "Edit"]
+
+
+def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None) -> int:
+    if not (args.max_cost_usd and args.max_cost_usd > 0):
+        out("run: refusing to start without --max-cost-usd > 0")
+        return 2
+    tool_dir = Path(args.tool_dir)
+    out_dir = REPO / "evaluation" / "out"
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = out_dir / "runs" / ("%s-%s" % (stamp, args.arm))
+    run_dir.mkdir(parents=True, exist_ok=True)
+    openspec_version = build_openspec_plugin(out_dir / "openspec-skills")
+    suite = build_suite(args.arm, out_dir, REPO, tool_dir, smoke=args.smoke)
+    cmd = build_eval_command(REPO, os.path.relpath(str(suite), str(REPO)), run_dir, args.runs, args.model,
+                             args.judge_model, args.concurrency, args.max_cost_usd, args.case)
+    env = dict(os.environ)
+    env["PATH"] = str(tool_dir / "jdk" / "bin") + os.pathsep + env.get("PATH", "")
+    env["JAVA_HOME"] = str(tool_dir / "jdk")
+    run(cmd, env=env, stdin=subprocess.DEVNULL)
+    aggregate = run_dir / "aggregate-result.json"
+    if not aggregate.is_file():
+        out("run: no aggregate-result.json in %s" % os.path.relpath(str(run_dir), str(REPO)))
+        return 1
+    records = collect_fn(aggregate, args.arm, REPO, tool_dir, run_dir / "artifacts")
+    doc = json.loads(aggregate.read_text(encoding="utf-8"))
+    (run_dir / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    meta = {
+        "arm": args.arm, "model": args.model, "judge_model": args.judge_model, "runs": args.runs,
+        "claude_version": doc.get("claudeVersion"), "openspec_version": openspec_version,
+        "started": doc.get("startedAt"), "partial": bool(doc.get("partial")), "cost_usd": doc.get("costUsd"),
+    }
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    out("run: %d records in %s (cost %s, partial=%s)" % (
+        len(records), os.path.relpath(str(run_dir), str(REPO)), meta["cost_usd"], meta["partial"]))
+    return 0
+
+
+def main(argv=None, run=subprocess.run, out=print) -> int:
     parser = argparse.ArgumentParser(prog="run.py")
     sub = parser.add_subparsers(dest="command", required=True)
     pre = sub.add_parser("preflight", help="check tools, toolchain, hidden tests and suites")
     pre.add_argument("--jdk", help="JDK 21 home (default: $JAVA_HOME)")
     pre.add_argument("--tool-dir", default=str(toolchain.DEFAULT_TOOL_DIR))
+    go = sub.add_parser("run", help="run one arm's suite and collect records")
+    go.add_argument("--arm", required=True, choices=("baseline", "plugin"))
+    go.add_argument("--max-cost-usd", type=float, default=None, help="required cost ceiling")
+    go.add_argument("--runs", type=int, default=5)
+    go.add_argument("--model", default="sonnet")
+    go.add_argument("--judge-model", default="sonnet")
+    go.add_argument("-j", "--concurrency", type=int, default=2)
+    go.add_argument("--case", help="case name glob")
+    go.add_argument("--smoke", action="store_true", help="run only the smoke case")
+    go.add_argument("--jdk", help="JDK 21 home (the toolchain must already be prepared)")
+    go.add_argument("--tool-dir", default=str(toolchain.DEFAULT_TOOL_DIR))
     args = parser.parse_args(argv)
-    return preflight(args)
+    if args.command == "run":
+        return run_suite(args, run=run, out=out)
+    return preflight(args, run=run, out=out)
 
 
 if __name__ == "__main__":

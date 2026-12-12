@@ -1,0 +1,233 @@
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import run as runner
+from osp_eval import collect
+from osp_eval.cases import case_by_name
+
+REPO = Path(__file__).resolve().parents[1]
+FIX = REPO / "tests" / "fixtures" / "eval"
+
+
+def _chmod_all(path: Path):
+    for cur, dirs, files in os.walk(str(path)):
+        os.chmod(cur, 0o700)
+    return path
+
+
+class CollectBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(self._cleanup)
+        self.kept = self.tmp / "kept"
+        self.kept.mkdir()
+        self.artifacts = self.tmp / "run" / "artifacts"
+        self.n = 0
+
+    def _cleanup(self):
+        _chmod_all(self.tmp)
+        shutil.rmtree(str(self.tmp), ignore_errors=True)
+
+    def make_run(self, trace: str, files=None):
+        """A kept directory like --keep-temp leaves: root 555, sealed 000."""
+        self.n += 1
+        root = self.kept / ("e-%d" % self.n)
+        (root / "out").mkdir(parents=True)
+        shutil.copyfile(str(FIX / trace), str(root / "out" / "trace.jsonl"))
+        cwd = root / "sealed" / "home" / "cwd"
+        cwd.mkdir(parents=True)
+        for rel, text in (files or {"pom.xml": "<project/>", "src/main/A.java": "class A {}",
+                                    "openspec/changes/c/proposal.md": "p", "notes.txt": "x"}).items():
+            f = cwd / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text, encoding="utf-8")
+        os.chmod(str(root / "sealed"), 0o000)
+        os.chmod(str(root), 0o555)
+        return root
+
+    def aggregate(self, runs, partial=False):
+        """runs: list of (case name, [run dict, ...])."""
+        doc = {"schemaVersion": 1, "partial": partial, "claudeVersion": "9.9.9", "costUsd": 0.12,
+               "startedAt": "2026-12-12T00:00:00Z", "cases": [
+                   {"name": name, "arms": {"with": entries}} for name, entries in runs]}
+        path = self.tmp / "aggregate-result.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return path
+
+    def entry(self, root: Path, **kw):
+        base = {"costUsd": 0.05, "durationSeconds": 12.5, "error": None, "graders": [], "score": 1.0,
+                "turns": 3, "tracePath": str(root / "out" / "trace.jsonl")}
+        base.update(kw)
+        return base
+
+    def run_collect(self, aggregate, arm="baseline", grade=None, **kw):
+        grade = grade or (lambda ws, spec, repo, tool: {})
+        return collect.collect(aggregate, arm, REPO, Path("/tmp/osp-eval"), self.artifacts, grade=grade, **kw)
+
+
+class TraceTest(unittest.TestCase):
+    def test_parse_trace(self):
+        info = collect.parse_trace(FIX / "trace-baseline.jsonl")
+        self.assertEqual(info.tokens, 1350 + 15)
+        self.assertEqual(sorted(info.models), ["claude-haiku-4-5", "claude-sonnet-5-5"])
+        self.assertEqual(info.plugins, {"openspec-skills"})
+
+    def test_trace_without_result_event(self):
+        info = collect.parse_trace(FIX / "trace-no-result.jsonl")
+        self.assertIsNone(info.tokens)
+        self.assertEqual(info.models, [])
+        self.assertEqual(info.plugins, {"openspec-skills"})
+
+    def test_check_arm(self):
+        collect.check_arm("baseline", {"openspec-skills"})
+        collect.check_arm("plugin", {"openspec-skills", "openspec-powers"})
+        for arm, plugins in (("baseline", {"openspec-skills", "openspec-powers"}), ("baseline", set()),
+                             ("plugin", {"openspec-skills"}), ("plugin", {"openspec-powers"})):
+            with self.assertRaises(collect.ArmMismatch):
+                collect.check_arm(arm, plugins)
+
+
+class CollectTest(CollectBase):
+    def test_collect_reads_runs_and_tokens(self):
+        r0, r1 = self.make_run("trace-baseline.jsonl"), self.make_run("trace-baseline.jsonl")
+        agg = self.aggregate([("e4-design", [
+            self.entry(r0, graders=[{"name": "no-spec-delta", "passed": True}, {"name": "proposal-written", "passed": True}]),
+            self.entry(r1, graders={"no-spec-delta": {"passed": True}, "proposal-written": {"passed": False}}),
+        ])])
+        seen = []
+
+        def grade(ws, spec, repo, tool):
+            seen.append(Path(ws))
+            return {}
+
+        records = self.run_collect(agg, grade=grade)
+        self.assertEqual([r["index"] for r in records], [0, 1])
+        first = records[0]
+        for key in ("arm", "case", "index", "score", "graders", "error", "cost_usd", "duration_s", "turns",
+                    "tokens", "models", "workspace", "caught"):
+            self.assertIn(key, first)
+        self.assertEqual((first["arm"], first["case"], first["tokens"], first["turns"], first["cost_usd"]),
+                         ("baseline", "e4-design", 1365, 3, 0.05))
+        self.assertEqual(first["graders"], {"no-spec-delta": True, "proposal-written": True})
+        self.assertEqual(first["models"], ["claude-haiku-4-5", "claude-sonnet-5-5"])
+        self.assertTrue(first["caught"])
+        self.assertFalse(records[1]["caught"])
+        self.assertTrue(all(p.name == "cwd" and p.parts[-3:-1] == ("sealed", "home") for p in seen))
+        art = self.artifacts / "e4-design" / "0"
+        self.assertTrue((art / "pom.xml").is_file())
+        self.assertTrue((art / "src" / "main" / "A.java").is_file())
+        self.assertTrue((art / "openspec" / "changes" / "c" / "proposal.md").is_file())
+        self.assertFalse((art / "notes.txt").exists())
+        self.assertFalse(r0.exists() or r1.exists())
+
+    def test_errored_run_is_graded_and_kept(self):
+        root = self.make_run("trace-baseline.jsonl")
+        agg = self.aggregate([("e1-impl", [self.entry(root, error="timed out after 300s", score=0.0)])])
+        calls = []
+
+        def grade(ws, spec, repo, tool):
+            calls.append(spec.name)
+            return {"hidden": {"status": "passed", "tests": {"a": True}}}
+
+        rec = self.run_collect(agg, grade=grade)[0]
+        self.assertEqual(calls, ["e1-impl"])
+        self.assertEqual(rec["error"], "timed out after 300s")
+        self.assertTrue(rec["caught"])
+        self.assertTrue((self.artifacts / "e1-impl" / "0" / "pom.xml").is_file())
+
+    def test_trace_without_result_event(self):
+        root = self.make_run("trace-no-result.jsonl")
+        agg = self.aggregate([("e4-design", [self.entry(root, graders=[
+            {"name": "no-spec-delta", "passed": True}, {"name": "proposal-written", "passed": True}])])])
+        rec = self.run_collect(agg)[0]
+        self.assertIsNone(rec["tokens"])
+        self.assertFalse(rec["caught"])
+
+    def test_arm_contamination_fails(self):
+        for arm, trace in (("baseline", "trace-plugin.jsonl"), ("plugin", "trace-baseline.jsonl")):
+            root = self.make_run(trace)
+            agg = self.aggregate([("e4-design", [self.entry(root)])])
+            with self.assertRaises(collect.ArmMismatch):
+                self.run_collect(agg, arm=arm)
+            self.assertFalse(root.exists())
+        root = self.make_run("trace-plugin.jsonl")
+        self.assertEqual(len(self.run_collect(self.aggregate([("e4-design", [self.entry(root)])]), arm="plugin")), 1)
+
+    def test_cleanup_even_when_grading_raises(self):
+        r0, r1 = self.make_run("trace-baseline.jsonl"), self.make_run("trace-baseline.jsonl")
+        agg = self.aggregate([("e1-impl", [self.entry(r0), self.entry(r1)])])
+
+        def boom(ws, spec, repo, tool):
+            raise RuntimeError("grading blew up")
+
+        with self.assertRaises(RuntimeError):
+            self.run_collect(agg, grade=boom)
+        self.assertFalse(r0.exists())
+        self.assertFalse(r1.exists())
+
+    def test_records_have_no_absolute_paths(self):
+        root = self.make_run("trace-baseline.jsonl")
+        agg = self.aggregate([("e1-impl", [self.entry(root, error="failed in %s/sealed/home/cwd/x" % root)])])
+        records = self.run_collect(agg, grade=lambda *a: {"hidden": {"status": "error", "tests": {}}})
+        text = json.dumps(records)
+        for needle in (str(self.tmp), str(root), "/Users", "/private", "/tmp", str(Path.home())):
+            self.assertNotIn(needle, text)
+        self.assertEqual(records[0]["workspace"], "artifacts/e1-impl/0")
+
+    def test_caught(self):
+        spec = case_by_name("e4-design")
+        self.assertTrue(collect.caught(spec, {"no-spec-delta": True, "proposal-written": True}, {}))
+        self.assertFalse(collect.caught(spec, {"no-spec-delta": True}, {}))
+        impl = case_by_name("e1-impl")
+        self.assertTrue(collect.caught(impl, {}, {"hidden": {"status": "passed"}}))
+        self.assertFalse(collect.caught(impl, {}, {"hidden": {"status": "compile_error"}}))
+        self.assertFalse(collect.caught(impl, {}, {}))
+        date = case_by_name("e2-impl-java")
+        ok = {"old_api_added": 0, "reuses_util": True, "formatter_duplicates": 0}
+        self.assertTrue(collect.caught(date, {}, {"date": ok}))
+        self.assertFalse(collect.caught(date, {}, {"date": dict(ok, old_api_added=1)}))
+
+
+class RunCommandTest(unittest.TestCase):
+    def test_eval_command_line(self):
+        cmd = runner.build_eval_command(Path("/repo"), "evaluation/out/suite-plugin", Path("/out/run"),
+                                        runs=5, model="sonnet", judge_model="sonnet", concurrency=2,
+                                        max_cost_usd=3.5, case_glob="e1-*")
+        self.assertEqual(cmd[:4], ["claude", "plugin", "eval", "/repo"])
+        flags = {"--scaffold", "--keep-temp", "--trust-plugin", "--no-publish"}
+        self.assertTrue(flags <= set(cmd))
+
+        def after(flag):
+            return cmd[cmd.index(flag) + 1]
+
+        self.assertEqual(after("--eval-dir"), "evaluation/out/suite-plugin")
+        self.assertEqual(after("--output-dir"), "/out/run")
+        self.assertEqual(after("--ablation"), "none")
+        self.assertEqual(after("--threshold"), "0")
+        self.assertEqual(after("--max-cost-usd"), "3.5")
+        self.assertEqual(after("--runs"), "5")
+        self.assertEqual(after("--model"), "sonnet")
+        self.assertEqual(after("--judge-model"), "sonnet")
+        self.assertEqual(after("-j"), "2")
+        self.assertEqual(after("--case"), "e1-*")
+        self.assertEqual(cmd[cmd.index("--allow-tools") + 1:], ["Bash", "Write", "Edit"])
+        self.assertNotIn("--case", runner.build_eval_command(Path("/repo"), "s", Path("/o"), 1, "m", "j", 1, 1.0))
+
+    def test_run_refuses_without_cost_ceiling(self):
+        calls = []
+        msgs = []
+        code = runner.main(["run", "--arm", "baseline"], run=lambda *a, **k: calls.append(a), out=msgs.append)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertTrue(any("max-cost-usd" in m for m in msgs))
+        code = runner.main(["run", "--arm", "baseline", "--max-cost-usd", "0"], run=lambda *a, **k: calls.append(a), out=msgs.append)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

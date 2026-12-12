@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","slash_commands":["compact","openspec-skills:openspec-propose","openspec-powers:setup"]}
+{"type":"result","subtype":"success","num_turns":4,"total_cost_usd":0.07,"modelUsage":{"claude-sonnet-5-5":{"inputTokens":200,"outputTokens":100,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":0.07}}}
