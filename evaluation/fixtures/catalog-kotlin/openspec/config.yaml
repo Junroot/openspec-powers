@@ -1,0 +1,6 @@
+schema: spec-driven
+
+context: |
+  Spring Boot 3.5 service written in Kotlin 2.2 on Java 21, built with Maven.
+  Spring MVC REST controllers and Spring Data JPA on H2. Base package
+  com.example.catalog. Tests use JUnit 5 with MockMvc.

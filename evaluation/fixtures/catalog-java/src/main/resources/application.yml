@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:catalog;DB_CLOSE_DELAY=-1
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: catalog
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.example.catalog.item
+        spring.json.value.default.type: com.example.catalog.item.ItemSyncMessage

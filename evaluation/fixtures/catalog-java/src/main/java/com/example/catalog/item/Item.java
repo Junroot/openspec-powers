@@ -1,0 +1,49 @@
+package com.example.catalog.item;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+
+@Entity
+@Table(name = "item")
+public class Item {
+
+    @Id
+    private Long id;
+    private String name;
+    private long priceCents;
+    private Instant updatedAt;
+
+    protected Item() {
+    }
+
+    public Item(Long id, String name, long priceCents, Instant updatedAt) {
+        this.id = id;
+        this.name = name;
+        this.priceCents = priceCents;
+        this.updatedAt = updatedAt;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public long getPriceCents() {
+        return priceCents;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void change(String name, long priceCents, Instant updatedAt) {
+        this.name = name;
+        this.priceCents = priceCents;
+        this.updatedAt = updatedAt;
+    }
+}

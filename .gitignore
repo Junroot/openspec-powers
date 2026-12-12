@@ -1,3 +1,4 @@
 docs/research/
 __pycache__/
 *.pyc
+evaluation/out/
