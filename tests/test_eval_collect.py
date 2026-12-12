@@ -92,6 +92,27 @@ class TraceTest(unittest.TestCase):
                 collect.check_arm(arm, plugins)
 
 
+class SkillAndPathTest(unittest.TestCase):
+    def test_parse_trace_lists_skills(self):
+        info = collect.parse_trace(FIX / "trace-skills.jsonl")
+        self.assertEqual(info.skills, ["openspec-powers:change", "openspec-skills:openspec-propose"])
+        self.assertEqual(collect.parse_trace(FIX / "trace-baseline.jsonl").skills, [])
+
+    def test_design_path_reads_headings(self):
+        spec = case_by_name("e1-design")
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            self.assertIsNone(collect.design_path(ws, spec))
+            design = ws / "openspec" / "changes" / spec.change / "design.md"
+            design.parent.mkdir(parents=True)
+            for text, expected in (("# Design\n\n## Impact Map\n\n| a |\n", "full"),
+                                   ("# Design\n\n## Callers checked\n\n- x\n", "light"),
+                                   ("# Design\n\nImpact Map mentioned in prose\n", None)):
+                design.write_text(text, encoding="utf-8")
+                self.assertEqual(collect.design_path(ws, spec), expected, text)
+        self.assertIsNone(collect.design_path(Path("/nonexistent"), case_by_name("smoke-tools")))
+
+
 class RepoAccessTest(unittest.TestCase):
     FAKE_REPO = "/repo/x"
     FAKE_KEPT = "/private/tmp/e-abc"
@@ -192,6 +213,20 @@ class CollectTest(CollectBase):
         self.assertTrue((art / "openspec" / "changes" / "c" / "proposal.md").is_file())
         self.assertFalse((art / "notes.txt").exists())
         self.assertFalse(r0.exists() or r1.exists())
+
+    def test_collect_keeps_trace_outside_the_record(self):
+        root = self.make_run("trace-skills.jsonl", files={
+            "pom.xml": "<project/>",
+            "openspec/changes/fix-csv-amount-format/design.md": "# Design\n\n## Callers checked\n",
+        })
+        trace_bytes = (FIX / "trace-skills.jsonl").read_bytes()
+        agg = self.aggregate([("e3-design", [self.entry(root)])])
+        records = self.run_collect(agg, arm="plugin")
+        kept = self.artifacts / "e3-design" / "0" / "trace.jsonl"
+        self.assertEqual(kept.read_bytes(), trace_bytes)
+        self.assertEqual(records[0]["skills"], ["openspec-powers:change", "openspec-skills:openspec-propose"])
+        self.assertEqual(records[0]["path"], "light")
+        self.assertNotIn("trace.jsonl", json.dumps(records))
 
     def test_errored_run_is_graded_and_kept(self):
         root = self.make_run("trace-baseline.jsonl")

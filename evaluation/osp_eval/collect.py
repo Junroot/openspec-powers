@@ -37,6 +37,7 @@ class TraceInfo:
     plugins: Set[str] = field(default_factory=set)
     has_init: bool = False
     repo_access: List[str] = field(default_factory=list)
+    skills: List[str] = field(default_factory=list)
 
 
 _MARKERS = ("answer-key", "hidden-tests", "solution.patch", "evaluation/cases")
@@ -118,6 +119,11 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
         if event.get("type") == "assistant" and isinstance(message, dict) and isinstance(message.get("content"), list):
             for item in message["content"]:
                 if isinstance(item, dict) and item.get("type") == "tool_use":
+                    tool_input = item.get("input")
+                    if item.get("name") == "Skill" and isinstance(tool_input, dict):
+                        skill = tool_input.get("skill")
+                        if isinstance(skill, str) and skill and skill not in info.skills:
+                            info.skills.append(skill)
                     for flag in _flags(str(item.get("name") or "?"), item.get("input"), repo_s, sandbox_s):
                         if flag not in info.repo_access and len(info.repo_access) < _MAX_REPO_ACCESS:
                             info.repo_access.append(flag)
@@ -147,6 +153,23 @@ def caught(spec: CaseSpec, graders: Dict[str, bool], graded: Dict) -> bool:
     if spec.date_check and not (graded.get("date") and date_check_ok(graded["date"])):
         return False
     return True
+
+
+def design_path(workspace: Path, spec: CaseSpec) -> Optional[str]:
+    """Which path the run's design took: "full" (an Impact Map section), "light" (a Callers checked section) or None."""
+    if not spec.change:
+        return None
+    try:
+        lines = (Path(workspace) / "openspec" / "changes" / spec.change / "design.md").read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    headings = {line.strip() for line in lines}
+    if "## Impact Map" in headings:
+        return "full"
+    if "## Callers checked" in headings:
+        return "light"
+    return None
 
 
 def _grader_target(repo: Path, case: str, grader: str) -> Optional[str]:
@@ -255,12 +278,12 @@ def kept_root(trace) -> Optional[Path]:
     return root
 
 
-def _record(arm, name, index, entry, graders, error, info, rel, graded, spec) -> dict:
+def _record(arm, name, index, entry, graders, error, info, rel, graded, spec, path=None) -> dict:
     return {
         "arm": arm, "case": name, "index": index, "score": entry.get("score"), "graders": graders,
         "error": error, "cost_usd": entry.get("costUsd"), "duration_s": entry.get("durationSeconds"),
         "turns": entry.get("turns"), "tokens": info.tokens, "models": info.models, "workspace": rel,
-        "grade": graded, "repo_access": list(info.repo_access),
+        "grade": graded, "repo_access": list(info.repo_access), "skills": list(info.skills), "path": path,
         "caught": info.tokens is not None and graded is not None and caught(spec, graders, graded),
     }
 
@@ -348,8 +371,11 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
                     continue
                 graders = effective_graders(spec, graders, workspace, repo)
                 _copy_artifacts(workspace, dest)
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(trace, str(dest / "trace.jsonl"))
+                path = design_path(workspace, spec)
                 graded = grade(workspace, spec, repo, tool_dir)
-                records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec))
+                records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec, path))
             except ArmMismatch:
                 raise
             except Exception as exc:  # one bad run must not lose the suite
