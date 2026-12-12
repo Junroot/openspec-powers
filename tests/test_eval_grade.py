@@ -1,6 +1,8 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from osp_eval.cases import CaseSpec, case_by_name
 from osp_eval.grade import date_check, date_check_ok, grade_workspace, run_hidden_test
@@ -85,6 +87,35 @@ class HiddenTestGradingTest(unittest.TestCase):
         run_hidden_test(self.ws, case_by_name("e3-impl"), REPO, self.tool, mvn=mvn)
         self.assertEqual(placed, ["src/test/kotlin/com/example/catalog/order/CsvAmountHiddenTest.kt"])
 
+    def test_symlinks_are_not_followed_and_dangling_links_do_not_crash(self):
+        secret = _write(self.ws.parent / "outside.txt", "SECRET")
+        os.symlink(str(secret), str(self.ws / "src" / "main" / "java" / "Leak.java"))
+        os.symlink(str(self.ws.parent / "missing"), str(self.ws / "src" / "main" / "java" / "Dangling.java"))
+        os.symlink(str(self.ws.parent), str(self.ws / "src" / "loop"))
+        copied = []
+
+        def mvn(args, cwd, env):
+            copied.extend(p.relative_to(cwd).as_posix() for p in Path(cwd).rglob("*") if p.is_file() or p.is_symlink())
+            return ""
+        result = run_hidden_test(self.ws, SPEC, REPO, self.tool, mvn=mvn)
+        self.assertEqual(result.status, "error")
+        self.assertIn("src/main/java/A.java", copied)
+        for name in ("Leak.java", "Dangling.java", "loop"):
+            self.assertFalse([c for c in copied if name in c], name)
+
+    def test_symlinked_pom_is_skipped(self):
+        (self.ws / "pom.xml").unlink()
+        os.symlink(str(_write(self.ws.parent / "other.xml", "<x/>")), str(self.ws / "pom.xml"))
+        seen = []
+        run_hidden_test(self.ws, SPEC, REPO, self.tool, mvn=_fake_mvn(seen=seen))
+        self.assertNotIn("pom.xml", seen[0][3])
+
+    def test_copy_failure_becomes_error_result(self):
+        with mock.patch("osp_eval.grade.shutil.copytree", side_effect=OSError("boom")):
+            result = run_hidden_test(self.ws, SPEC, REPO, self.tool, mvn=_fake_mvn())
+        self.assertEqual(result.status, "error")
+        self.assertIn("boom", result.log_tail)
+
     def test_grade_workspace_shapes(self):
         self.assertEqual(grade_workspace(self.ws, case_by_name("e1-design"), REPO, self.tool), {})
         date = grade_workspace(self.ws, case_by_name("e2-impl-java"), REPO, self.tool)
@@ -125,6 +156,13 @@ class DateCheckTest(unittest.TestCase):
         result = date_check(self.ws, self.fixture)
         self.assertEqual(result, {"old_api_added": 0, "reuses_util": False, "formatter_duplicates": 0})
         self.assertFalse(date_check_ok(result))
+
+    def test_date_check_does_not_read_through_symlinks(self):
+        outside = _write(self.ws.parent / "outside.java", "java.util.Date d;\nDateTimeUtils.zoneOrUtc(x);\n")
+        os.symlink(str(outside), str(self.ws / "src/main/java/Link.java"))
+        os.symlink(str(self.ws.parent / "missing"), str(self.ws / "src/main/java/Dangling.java"))
+        self.assertEqual(date_check(self.ws, self.fixture),
+                         {"old_api_added": 0, "reuses_util": False, "formatter_duplicates": 0})
 
     def test_edited_line_in_legacy_file_counts(self):
         _write(self.ws / "src/main/java/L.java", "class L {\n  Date d = new Date();\n}\n")

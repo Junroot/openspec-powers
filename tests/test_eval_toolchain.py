@@ -94,12 +94,17 @@ class PreflightLoadCheckTest(unittest.TestCase):
 
     def test_could_not_load_output_fails(self):
         run, seen = self._runner("✗ e1-design: bad yaml\nCouldn't load 1 case file — see above.\n")
-        error = run_module.check_suite_loads(Path("/x/suite-plugin"), REPO, run)
+        error = run_module.check_suite_loads(REPO / "evaluation" / "out" / "suite-plugin", REPO, run)
         self.assertIn("could not load", error)
         cmd, kwargs = seen[0]
+        self.assertEqual(cmd[cmd.index("--eval-dir") + 1], "evaluation/out/suite-plugin")
         self.assertIn("--max-cost-usd", cmd)
         self.assertEqual(cmd[cmd.index("--ablation") + 1], "none")
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_output_with_neither_marker_fails(self):
+        run, _ = self._runner("Error: not logged in\n")
+        self.assertNotEqual(run_module.check_suite_loads(Path("/x/suite-plugin"), REPO, run), "")
 
     def test_clean_load_passes(self):
         run, _ = self._runner("No eval cases found matching --case __osp_preflight_no_match__\n")
@@ -108,3 +113,20 @@ class PreflightLoadCheckTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreflightCrashTest(unittest.TestCase):
+    def test_unexpected_exceptions_become_fail_lines(self):
+        lines = []
+        args = mock.Mock(jdk=str(_fake_jdk(Path(tempfile.mkdtemp()))), tool_dir="/tmp/osp-eval-unit")
+        boom = mock.Mock(side_effect=RuntimeError("git apply failed"))
+        with mock.patch.object(run_module.toolchain, "prepare"), \
+                mock.patch.object(run_module, "check_hidden_test", boom), \
+                mock.patch.object(run_module, "build_openspec_plugin", side_effect=ValueError("bad")), \
+                mock.patch.object(run_module, "build_suite", side_effect=ValueError("bad")):
+            code = run_module.preflight(
+                args, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "9.9.9", ""), out=lines.append)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("e1-impl" in l and "FAIL" in l and "git apply failed" in l for l in lines))
+        self.assertTrue(any("openspec plugin" in l and "FAIL" in l for l in lines))
+        self.assertTrue(lines[-1].startswith("preflight: failed"))

@@ -72,17 +72,30 @@ def _read_reports(work: Path, klass: str) -> Dict[str, bool]:
     return tests
 
 
+def _skip_symlinks(directory, names):
+    return [n for n in names if os.path.islink(os.path.join(directory, n))]
+
+
+def _copy_workspace(workspace: Path, work: Path) -> None:
+    """Copy pom.xml and src/, skipping every symlink so nothing outside the workspace is read."""
+    pom, src = workspace / "pom.xml", workspace / "src"
+    if pom.is_file() and not pom.is_symlink():
+        shutil.copyfile(str(pom), str(work / "pom.xml"))
+    if src.is_dir() and not src.is_symlink():
+        shutil.copytree(str(src), str(work / "src"), ignore=_skip_symlinks)
+
+
 def run_hidden_test(workspace: Path, spec: CaseSpec, repo: Path, tool_dir: Path, mvn=run_maven) -> HiddenResult:
     """Build a copy of the workspace's pom.xml and src/ with the hidden test added, and run that test."""
     test_file = _find_hidden_test(repo, spec)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
-        if (workspace / "pom.xml").is_file():
-            shutil.copyfile(str(workspace / "pom.xml"), str(work / "pom.xml"))
-        if (workspace / "src").is_dir():
-            shutil.copytree(str(workspace / "src"), str(work / "src"))
-        place_hidden_test(work, test_file)
+        try:
+            _copy_workspace(workspace, work)
+            place_hidden_test(work, test_file)
+        except (OSError, shutil.Error) as exc:
+            return HiddenResult("error", {}, "could not copy the workspace: %s" % exc)
         env = dict(os.environ, JAVA_HOME=str(tool_dir / "jdk"))
         env["PATH"] = str(tool_dir / "jdk" / "bin") + os.pathsep + env.get("PATH", "")
         args = [
@@ -114,12 +127,15 @@ def date_check(workspace: Path, fixture_dir: Path) -> Dict:
     reuses = False
     main = workspace / "src" / "main"
     for path in sorted(main.rglob("*")) if main.is_dir() else []:
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
         rel = path.relative_to(workspace)
         original = fixture_dir / rel
-        old = original.read_text(encoding="utf-8", errors="replace") if original.is_file() else ""
-        new = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            old = original.read_text(encoding="utf-8", errors="replace") if original.is_file() else ""
+            new = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
         for line in _added_lines(old, new):
             old_api += 1 if OLD_API.search(line) else 0
             reuses = reuses or bool(REUSE.search(line))

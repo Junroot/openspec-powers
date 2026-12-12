@@ -45,7 +45,7 @@ def check_tool(name: str, cmd, minimum, run) -> str:
 def check_suite_loads(suite: Path, repo: Path, run) -> str:
     """Load a suite in the eval tool at zero cost; "" when every case file parses."""
     cmd = [
-        "claude", "plugin", "eval", str(repo), "--eval-dir", str(suite), "--ablation", "none",
+        "claude", "plugin", "eval", str(repo), "--eval-dir", os.path.relpath(str(suite), str(repo)), "--ablation", "none",
         "--case", NO_MATCH_CASE, "--no-publish", "--trust-plugin", "--max-cost-usd", "0.01",
     ]
     try:
@@ -55,6 +55,8 @@ def check_suite_loads(suite: Path, repo: Path, run) -> str:
     out = (done.stdout or "") + (done.stderr or "")
     if "Couldn't load" in out:
         return "eval tool could not load %s:\n%s" % (suite.name, out[-1500:])
+    if "No eval cases found" not in out:
+        return "eval tool gave no sign of loading %s:\n%s" % (suite.name, out[-1500:])
     return ""
 
 
@@ -107,26 +109,32 @@ def preflight(args, run=subprocess.run, out=print) -> int:
     try:
         toolchain.prepare(tool_dir, jdk, REPO, run)
         report("toolchain", "", str(tool_dir))
-    except (OSError, ValueError, RuntimeError) as exc:
+    except Exception as exc:
         report("toolchain", str(exc))
         out("preflight: failed")
         return 1
     for spec in (c for c in CASES if c.hidden_test):
-        red, green = check_hidden_test(spec, REPO, tool_dir)
+        try:
+            red, green = check_hidden_test(spec, REPO, tool_dir)
+        except Exception as exc:  # any failure is one FAIL line, never a traceback
+            report(spec.name, "%s: %s" % (type(exc).__name__, exc))
+            continue
         report("%s RED" % spec.name, "" if red.status in ("failed", "compile_error") else
                "fixture alone gave %s\n%s" % (red.status, red.log_tail), "(%s)" % red.status)
         report("%s GREEN" % spec.name, "" if green.status == "passed" else
                "fixture + solution gave %s\n%s" % (green.status, green.log_tail))
     out_dir = REPO / "evaluation" / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         version = build_openspec_plugin(out_dir / "openspec-skills")
         report("openspec plugin", "", version)
-        for arm in ("baseline", "plugin"):
-            suite = build_suite(arm, out_dir, REPO, tool_dir)
-            report("suite " + arm, check_suite_loads(suite, REPO, run))
-    except (OSError, subprocess.SubprocessError) as exc:
-        report("suites", str(exc))
+    except Exception as exc:
+        report("openspec plugin", "%s: %s" % (type(exc).__name__, exc))
+    for arm in ("baseline", "plugin"):
+        try:
+            report("suite " + arm, check_suite_loads(build_suite(arm, out_dir, REPO, tool_dir), REPO, run))
+        except Exception as exc:
+            report("suite " + arm, "%s: %s" % (type(exc).__name__, exc))
     if failures:
         out("preflight: failed (%s)" % ", ".join(failures))
         return 1
