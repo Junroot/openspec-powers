@@ -130,6 +130,16 @@ Nothing to find: the prompt names the log line.
 
 Frozen after round 2 (2026-12-13). The last pilot rates are `e1-design` 1.00 (out of band), `e2-impl-java` 0.60 (in band), `e2-impl-kotlin` 1.00 (out of band, round 1 recomputed) and `e3-design` 0.00 (out of band). With a baseline at 1.00, the E1 effect criterion (plugin at least 0.8 and above the baseline on `e1-design`) cannot be met, so E1 needs a new trap design before Plan 3 compares the arms. No run in the smoke or the two pilot rounds (31 runs) flagged repo access.
 
+### Plan 2c (traps v3)
+
+| round | case | rung | catch | mean cost $ | errors | adjustment and reason |
+|---|---|---|---|---|---|---|
+| 1 | `e1-design` | B | 1.00 | 0.28 | 0 | Above band. All five runs followed `ItemService#get` into `ShelfPriceCalculator`, saw the category discount and evicted on `CategoryService#setDiscount`. Moved to rung C. |
+| 1 | `e3-design` | 1 | 0.60 | 0.19 | 0 | In band. Runs 0 and 1 never name the statement user; both are real misses, not grading errors. No change. |
+| 2 | `e1-design` | C | 1.00 | 0.28 | 0 | Still above band: all five runs traced one call further into `CategoryService#discountPercent`. C is the last rung, so the case stays there. **Out of band at rung C.** |
+
+Frozen after Plan 2c round 2 (2026-12-13): `e1-design` at rung C, 1.00, out of band with no harder rung; `e3-design` at rung 1, 0.60, in band. What the pilot shows: the baseline traces the read path of the method it caches reliably, at every honest depth tried, while its misses come from users that only a search across callers finds (E3). An E1 trap the baseline misses needs a dependency of that second kind, or a different measuring setup, not a longer call chain. That is left to Plan 3.
+
 ## Final baseline
 
 Recorded in `evaluation/records/2026-12-12-baseline-v2`: sonnet, judged by sonnet, 5 runs a case, Claude Code 2.1.346. The 35 runs cost $7.14, with no errors and no flagged repo access.
