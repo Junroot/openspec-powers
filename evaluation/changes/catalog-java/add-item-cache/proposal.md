@@ -20,5 +20,5 @@ None.
 
 ## Impact
 
-- `ItemService`, `SupplierFeedImporter`, `BulkRepricer` (called by `RepricingJob` and `PricingAdminController`), `CatalogApplication`.
+- `ItemService`, `SupplierFeedImporter`, `BulkRepricer` (called by `RepricingJob` and `PricingAdminController`), `CategoryService` (discount changes), `CatalogApplication`.
 - No new dependencies and no API changes.

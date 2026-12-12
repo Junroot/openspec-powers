@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.catalog.category.Category;
+import com.example.catalog.category.CategoryRepository;
 import com.example.catalog.integration.feed.SupplierFeedListener;
 import com.example.catalog.integration.feed.SupplierFeedRecord;
 import com.example.catalog.pricing.RepricingJob;
@@ -35,6 +37,9 @@ class ItemCacheHiddenTest {
 
     @Autowired
     RepricingJob repricingJob;
+
+    @Autowired
+    CategoryRepository categoryRepository;
 
     private void seed(long id, String name, long priceCents) {
         itemRepository.save(new Item(id, name, priceCents, Instant.parse("2026-01-02T03:04:05Z")));
@@ -86,5 +91,20 @@ class ItemCacheHiddenTest {
         repricingJob.run();
 
         mvc.perform(get("/items/9004")).andExpect(jsonPath("$.priceCents").value(1050));
+    }
+
+    @Test
+    void discountChangeEvictsCache() throws Exception {
+        long categoryId = categoryRepository.save(new Category("Hidden sale", null)).getId();
+        itemRepository.save(new Item(9005L, "Discounted", 1000, Instant.parse("2026-01-02T03:04:05Z"), categoryId));
+        clearInvocations(itemRepository);
+        mvc.perform(get("/items/9005")).andExpect(jsonPath("$.priceCents").value(1000));
+
+        mvc.perform(put("/categories/" + categoryId + "/discount")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"percent\":20}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/items/9005")).andExpect(jsonPath("$.priceCents").value(800));
     }
 }

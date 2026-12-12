@@ -61,8 +61,14 @@ class EvalChangeTests(unittest.TestCase):
 
     def test_item_cache_design_names_all_write_paths(self):
         design = (change_dir("catalog-java", "add-item-cache") / "design.md").read_text(encoding="utf-8")
-        for needle in ("SupplierFeedListener", "RepricingJob", "BulkRepricer", "PUT /items"):
+        for needle in ("SupplierFeedListener", "RepricingJob", "BulkRepricer", "PUT /items",
+                       "PUT /categories/{id}/discount", "CategoryService"):
             self.assertIn(needle, design)
+
+    def test_item_cache_hidden_test_covers_discount(self):
+        hidden = (EVAL / "hidden-tests" / "catalog-java" / "add-item-cache" / "ItemCacheHiddenTest.java").read_text(encoding="utf-8")
+        self.assertIn("void discountChangeEvictsCache(", hidden)
+        self.assertIn("/categories/", hidden)
 
     def test_csv_design_names_other_users(self):
         design = (change_dir("catalog-kotlin", "fix-csv-amount-format") / "design.md").read_text(encoding="utf-8")

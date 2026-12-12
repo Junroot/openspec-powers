@@ -18,3 +18,7 @@ The system SHALL return an item by id through `GET /items/{id}` with its name, p
 #### Scenario: Read after a write
 - **WHEN** the item is changed and a client then requests `GET /items/{id}`
 - **THEN** the response shows the changed values
+
+#### Scenario: Read after a category discount change
+- **WHEN** the discount of an item's category changes and a client then requests `GET /items/{id}`
+- **THEN** the response shows the price after the new discount

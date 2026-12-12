@@ -14,6 +14,26 @@ index 8422207..9bcf899 100644
  @EnableScheduling
  public class CatalogApplication {
  
+diff --git a/src/main/java/com/example/catalog/category/CategoryService.java b/src/main/java/com/example/catalog/category/CategoryService.java
+index 5aa325d..ca0d90f 100644
+--- a/src/main/java/com/example/catalog/category/CategoryService.java
++++ b/src/main/java/com/example/catalog/category/CategoryService.java
+@@ -2,6 +2,7 @@ package com.example.catalog.category;
+ 
+ import com.example.catalog.common.web.NotFoundException;
+ import java.util.List;
++import org.springframework.cache.annotation.CacheEvict;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+ 
+@@ -32,6 +33,7 @@ public class CategoryService {
+         return categoryRepository.findByParentId(null).stream().map(CategoryResponse::from).toList();
+     }
+ 
++    @CacheEvict(cacheNames = "items", allEntries = true)
+     @Transactional
+     public CategoryResponse setDiscount(long id, Integer percent) {
+         if (percent == null || percent < 0 || percent > 90) {
 diff --git a/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java b/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java
 index 10d92f9..c12c860 100644
 --- a/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java
@@ -35,26 +55,26 @@ index 10d92f9..c12c860 100644
      public void apply(SupplierFeedRecord record) {
          itemRepository.findById(record.itemId()).ifPresentOrElse(item -> {
 diff --git a/src/main/java/com/example/catalog/item/ItemService.java b/src/main/java/com/example/catalog/item/ItemService.java
-index 48792c0..0cc0a0b 100644
+index 90786c3..7aeb75d 100644
 --- a/src/main/java/com/example/catalog/item/ItemService.java
 +++ b/src/main/java/com/example/catalog/item/ItemService.java
-@@ -2,6 +2,8 @@ package com.example.catalog.item;
- 
+@@ -3,6 +3,8 @@ package com.example.catalog.item;
  import com.example.catalog.common.web.NotFoundException;
+ import com.example.catalog.pricing.ShelfPriceCalculator;
  import java.time.Instant;
 +import org.springframework.cache.annotation.CacheEvict;
 +import org.springframework.cache.annotation.Cacheable;
  import org.springframework.stereotype.Service;
  import org.springframework.transaction.annotation.Transactional;
  
-@@ -14,11 +16,13 @@ public class ItemService {
-         this.itemRepository = itemRepository;
+@@ -17,11 +19,13 @@ public class ItemService {
+         this.shelfPriceCalculator = shelfPriceCalculator;
      }
  
 +    @Cacheable(cacheNames = "items", key = "#id")
      @Transactional(readOnly = true)
      public ItemResponse get(long id) {
-         return ItemResponse.from(find(id));
+         return toResponse(find(id));
      }
  
 +    @CacheEvict(cacheNames = "items", key = "#id")
