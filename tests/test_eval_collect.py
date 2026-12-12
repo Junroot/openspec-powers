@@ -554,6 +554,36 @@ class RunSuiteTest(unittest.TestCase):
             "inputs": input_hashes(REPO, sorted({r["case"] for r in records}))})
 
 
+class RunSuiteInputsTest(unittest.TestCase):
+    def test_run_hashes_inputs_before_the_run_starts(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        order = []
+
+        def fake_hash(repo, cases):
+            order.append("hash")
+            mark = "a" if order.count("run") == 0 else "b"
+            return dict({name: mark * 16 for name in cases}, plugin=mark * 16)
+
+        def fake_run(cmd, **kw):
+            order.append("run")
+            (Path(cmd[cmd.index("--output-dir") + 1]) / "aggregate-result.json").write_text(json.dumps(
+                {"schemaVersion": 1, "partial": False, "claudeVersion": "9.9.9", "costUsd": 0.5,
+                 "startedAt": "2026-12-12T01:02:03Z", "cases": []}), encoding="utf-8")
+
+        args = runner.argparse.Namespace(arm="baseline", max_cost_usd=1.0, runs=1, model="sonnet", judge_model="sonnet",
+                                         concurrency=1, case="e3-design", smoke=False, jdk=None, tool_dir=str(tmp / "t"))
+        code = runner.run_suite(
+            args, run=fake_run, out=lambda m: None, warn=lambda m: None, out_dir=tmp / "out",
+            collect_fn=lambda *a: [{"arm": "baseline", "case": "e3-design", "index": 0, "caught": True}],
+            build_plugin=lambda dest: "2.4.0", make_suite=lambda arm, o, repo, t, smoke=False: o / "s",
+            hash_inputs=fake_hash)
+        self.assertEqual(code, 0)
+        self.assertEqual(order[:2], ["hash", "run"])
+        meta = json.loads(next((tmp / "out" / "runs").glob("*/meta.json")).read_text(encoding="utf-8"))
+        self.assertEqual(meta["inputs"], {"e3-design": "a" * 16, "plugin": "a" * 16})
+
+
 class RunSuiteFormatTest(unittest.TestCase):
     def test_unknown_format_fails_without_writing_results(self):
         tmp = Path(tempfile.mkdtemp())

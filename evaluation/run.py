@@ -164,7 +164,8 @@ def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, m
 
 
 def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None, out_dir=None,
-              build_plugin=build_openspec_plugin, make_suite=build_suite, warn=None) -> int:
+              build_plugin=build_openspec_plugin, make_suite=build_suite, warn=None,
+              hash_inputs=inputs_mod.input_hashes) -> int:
     warn = warn or (lambda line: print(line, file=sys.stderr))
     if not (args.max_cost_usd and args.max_cost_usd > 0):
         out("run: refusing to start without --max-cost-usd > 0")
@@ -176,6 +177,8 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     run_dir.mkdir(parents=True, exist_ok=True)
     openspec_version = build_plugin(out_dir / "openspec-skills")
     suite = make_suite(args.arm, out_dir, REPO, tool_dir, smoke=args.smoke)
+    # Hash the inputs before the run starts, so an edit made while it runs is not credited to it.
+    snapshot = hash_inputs(REPO, [c.name for c in CASES])
     cmd = build_eval_command(REPO, os.path.relpath(str(suite), str(REPO)), run_dir, args.runs, args.model,
                              args.judge_model, args.concurrency, args.max_cost_usd, args.case)
     env = dict(os.environ)
@@ -200,7 +203,7 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
         "arm": args.arm, "model": args.model, "judge_model": args.judge_model, "runs": args.runs,
         "claude_version": doc.get("claudeVersion"), "openspec_version": openspec_version,
         "started": doc.get("startedAt"), "partial": bool(doc["partial"]), "cost_usd": doc.get("costUsd"),
-        "inputs": inputs_mod.input_hashes(REPO, sorted({r["case"] for r in records})),
+        "inputs": {k: snapshot[k] for k in sorted({r["case"] for r in records}) + ["plugin"] if k in snapshot},
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     out("run: %d records in %s (cost %s, partial=%s)" % (
