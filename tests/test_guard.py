@@ -95,7 +95,7 @@ class GuardTest(unittest.TestCase):
         self.assert_deny(decide(self.event("src/main/kotlin/A.kt")))
         outside = Path(self._tmp.name).resolve() / "elsewhere" / "B.java"
         self.assertIsNone(decide(self.event(outside)))
-        self.assertIsNone(decide(self.event(self.root / STATE_DIR / "state.json")))
+        self.assert_deny(decide(self.event(self.root / STATE_DIR / "state.json")), "written only by the osp helper")
 
     def test_nested_cwd_finds_root(self):
         write_current(self.root, "add-cache", "full")
@@ -114,6 +114,32 @@ class GuardTest(unittest.TestCase):
         write_current(self.root, "add-cache", "full")
         self.assertIsNone(decide(self.event(inner / "openspec" / "changes" / "z" / "design.md")))
         self.assertIsNone(decide(self.event(inner / "src" / "B.kt")))
+
+    def approve(self):
+        write_approval(self.change, approval_path(self.root, "add-cache"), 1, NOW)
+
+    def test_tasks_md_gated_until_fresh(self):
+        write_current(self.root, "add-cache", "full")
+        tasks = self.change / "tasks.md"
+        self.assert_deny(decide(self.event(tasks)), "missing", "tasks.md")
+        self.approve()
+        self.assertIsNone(decide(self.event(tasks)))
+
+    def test_design_and_specs_editable_before_approval(self):
+        write_current(self.root, "add-cache", "full")
+        self.assertIsNone(decide(self.event(self.change / "design.md")))
+        self.assertIsNone(decide(self.event(self.change / "specs" / "items" / "spec.md")))
+        self.assertIsNone(decide(self.event(self.change / "proposal.md")))
+
+    def test_other_tasks_files_not_gated(self):
+        write_current(self.root, "add-cache", "full")
+        self.assertIsNone(decide(self.event(self.root / "openspec" / "changes" / "other" / "tasks.md")))
+        archived = self.root / "openspec" / "changes" / "archive" / "2026-01-01-add-cache" / "tasks.md"
+        self.assertIsNone(decide(self.event(archived)))
+
+    def test_state_dir_protected_without_current_change(self):
+        event = self.event(".openspec-powers/approvals/x.md", tool="Write")
+        self.assert_deny(decide(event), "written only by the osp helper", "osp_cli.py")
 
     def test_notebook_path(self):
         write_current(self.root, "add-cache", "full")

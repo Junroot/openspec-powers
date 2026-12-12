@@ -7,7 +7,6 @@ from osp.approval import approval_status
 from osp.state import STATE_DIR, approval_path, find_project_root, read_current
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
-_ALLOWED_DIRS = ("openspec", STATE_DIR)
 
 
 def _target(event: dict, cwd: Path) -> Optional[Path]:
@@ -23,13 +22,7 @@ def _target(event: dict, cwd: Path) -> Optional[Path]:
     return path.resolve()
 
 
-def _deny(change: str, state: str) -> dict:
-    cli = PLUGIN_ROOT / "scripts" / "osp_cli.py"
-    reason = (
-        "openspec-powers: change '%s' is on the full path and its design approval is %s. "
-        "Finish the design review before editing source files, or run "
-        "`python3 \"%s\" clear-current` if you are not working on this change." % (change, state, cli)
-    )
+def _decision(reason: str) -> dict:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -37,6 +30,24 @@ def _deny(change: str, state: str) -> dict:
             "permissionDecisionReason": reason,
         }
     }
+
+
+def _cli() -> Path:
+    return PLUGIN_ROOT / "scripts" / "osp_cli.py"
+
+
+def _deny_state_dir() -> dict:
+    return _decision(
+        "openspec-powers: files under %s/ are written only by the osp helper (python3 \"%s\")." % (STATE_DIR, _cli())
+    )
+
+
+def _deny_unapproved(change: str, state: str) -> dict:
+    return _decision(
+        "openspec-powers: change '%s' is on the full path and its design approval is %s. "
+        "Finish the design review before writing tasks.md or editing source files, or run "
+        "`python3 \"%s\" clear-current` if you are not working on this change." % (change, state, _cli())
+    )
 
 
 def decide(event: dict) -> Optional[dict]:
@@ -57,15 +68,18 @@ def _decide(event: dict) -> Optional[dict]:
     if root is None:
         return None
     rel = target.relative_to(root)
-    if rel.parts and rel.parts[0] in _ALLOWED_DIRS:
-        return None
+    top = rel.parts[0] if rel.parts else ""
+    if top == STATE_DIR:
+        return _deny_state_dir()
     current = read_current(root)
     if current is None or current.path != "full":
         return None
     change_dir = root / "openspec" / "changes" / current.change
     if not change_dir.is_dir():
         return None
+    if top == "openspec" and target != change_dir / "tasks.md":
+        return None
     status = approval_status(change_dir, approval_path(root, current.change))
     if status.state == "fresh":
         return None
-    return _deny(current.change, status.state)
+    return _deny_unapproved(current.change, status.state)
