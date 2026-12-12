@@ -1,0 +1,110 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import run as run_module
+from osp_eval import toolchain
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _fake_jdk(root: Path, version: str = "21.0.12") -> Path:
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "java").write_text("#!/bin/sh\n", encoding="utf-8")
+    (root / "release").write_text('IMPLEMENTOR="x"\nJAVA_VERSION="%s"\n' % version, encoding="utf-8")
+    return root
+
+
+def _ok(cmd, **kwargs):
+    return subprocess.CompletedProcess(cmd, 0, "", "")
+
+
+class ToolchainTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.calls = []
+
+    def runner(self, cmd, **kwargs):
+        self.calls.append((list(cmd), kwargs))
+        return _ok(cmd)
+
+    def test_jdk_major(self):
+        self.assertEqual(toolchain.jdk_major(_fake_jdk(self.root / "a", "21.0.12")), 21)
+        self.assertEqual(toolchain.jdk_major(_fake_jdk(self.root / "b", "17")), 17)
+        self.assertEqual(toolchain.jdk_major(_fake_jdk(self.root / "c", "1.8.0_402")), 8)
+
+    def test_prepare_copies_jdk_from_home(self):
+        jdk = _fake_jdk(self.home / "jdks" / "21")
+        tool = self.root / "tool"
+        toolchain.prepare(tool, jdk, REPO, run=self.runner)
+        self.assertFalse((tool / "jdk").is_symlink())
+        self.assertTrue((tool / "jdk" / "bin" / "java").is_file())
+        self.assertTrue((tool / "m2").is_dir())
+
+    def test_prepare_links_jdk_outside_home(self):
+        jdk = _fake_jdk(self.root / "elsewhere" / "jdk21")
+        tool = self.root / "tool"
+        toolchain.prepare(tool, jdk, REPO, run=self.runner)
+        self.assertTrue((tool / "jdk").is_symlink())
+        self.assertEqual((tool / "jdk").resolve(), jdk.resolve())
+
+    def test_prepare_warms_each_fixture_online_with_cache_starter(self):
+        poms = []
+
+        def run(cmd, **kwargs):
+            if cmd[0] == "mvn":
+                self.assertNotIn("-o", cmd)
+                self.assertIn("-Dmaven.repo.local=%s" % (self.root / "tool" / "m2"), cmd)
+                self.assertEqual(kwargs["env"]["JAVA_HOME"], str(self.root / "tool" / "jdk"))
+                poms.append((Path(kwargs["cwd"]) / "pom.xml").read_text(encoding="utf-8"))
+            return _ok(cmd)
+        toolchain.prepare(self.root / "tool", _fake_jdk(self.root / "jdk"), REPO, run=run)
+        self.assertGreaterEqual(len(poms), 4)  # two fixtures, plus a patched run each
+        self.assertTrue(any("spring-boot-starter-cache" in p for p in poms))
+
+    def test_prepare_rejects_tool_dir_in_home_and_non_21_jdk(self):
+        jdk21 = _fake_jdk(self.root / "j21")
+        with self.assertRaises(ValueError):
+            toolchain.prepare(self.home / "tool", jdk21, REPO, run=self.runner)
+        with self.assertRaises(ValueError):
+            toolchain.prepare(self.root / "tool", _fake_jdk(self.root / "j17", "17.0.1"), REPO, run=self.runner)
+        self.assertEqual(self.calls, [])
+        self.assertFalse((self.root / "tool").exists())
+
+
+class PreflightLoadCheckTest(unittest.TestCase):
+    def _runner(self, text):
+        seen = []
+
+        def run(cmd, **kwargs):
+            seen.append((cmd, kwargs))
+            return subprocess.CompletedProcess(cmd, 0, text, "")
+        return run, seen
+
+    def test_could_not_load_output_fails(self):
+        run, seen = self._runner("✗ e1-design: bad yaml\nCouldn't load 1 case file — see above.\n")
+        error = run_module.check_suite_loads(Path("/x/suite-plugin"), REPO, run)
+        self.assertIn("could not load", error)
+        cmd, kwargs = seen[0]
+        self.assertIn("--max-cost-usd", cmd)
+        self.assertEqual(cmd[cmd.index("--ablation") + 1], "none")
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_clean_load_passes(self):
+        run, _ = self._runner("No eval cases found matching --case __osp_preflight_no_match__\n")
+        self.assertEqual(run_module.check_suite_loads(Path("/x/suite-plugin"), REPO, run), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
