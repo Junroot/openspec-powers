@@ -101,6 +101,20 @@ class GuardTest(unittest.TestCase):
         write_current(self.root, "add-cache", "full")
         self.assert_deny(decide(self.event("A.kt", cwd=self.root / "src" / "main" / "kotlin")))
 
+    def test_monorepo_root_found_from_target(self):
+        # Claude started at the monorepo root, which has no openspec/; the service does.
+        mono = Path(self._tmp.name).resolve()
+        write_current(self.root, "add-cache", "full")
+        self.assert_deny(decide(self.event(self.source(), cwd=mono)), "add-cache")
+        self.assert_deny(decide(self.event("app/src/main/kotlin/A.kt", cwd=mono)))
+
+    def test_nested_inner_root_not_governed_by_outer(self):
+        inner = self.root / "libs" / "inner"
+        (inner / "openspec" / "changes" / "z").mkdir(parents=True)
+        write_current(self.root, "add-cache", "full")
+        self.assertIsNone(decide(self.event(inner / "openspec" / "changes" / "z" / "design.md")))
+        self.assertIsNone(decide(self.event(inner / "src" / "B.kt")))
+
     def test_notebook_path(self):
         write_current(self.root, "add-cache", "full")
         event = self.event(self.source(), tool="NotebookEdit")

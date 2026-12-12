@@ -49,24 +49,21 @@ def decide(event: dict) -> Optional[dict]:
 def _decide(event: dict) -> Optional[dict]:
     if not isinstance(event, dict) or not isinstance(event.get("cwd"), str):
         return None
-    cwd = Path(event["cwd"])
-    root = find_project_root(cwd)
+    target = _target(event, Path(event["cwd"]))
+    if target is None:
+        return None
+    # The project is the one that owns the edited file; cwd only resolves relative paths.
+    root = find_project_root(target.parent)
     if root is None:
+        return None
+    rel = target.relative_to(root)
+    if rel.parts and rel.parts[0] in _ALLOWED_DIRS:
         return None
     current = read_current(root)
     if current is None or current.path != "full":
         return None
     change_dir = root / "openspec" / "changes" / current.change
     if not change_dir.is_dir():
-        return None
-    target = _target(event, cwd)
-    if target is None:
-        return None
-    try:
-        rel = target.relative_to(root)
-    except ValueError:
-        return None
-    if rel.parts and rel.parts[0] in _ALLOWED_DIRS:
         return None
     status = approval_status(change_dir)
     if status.state == "fresh":
