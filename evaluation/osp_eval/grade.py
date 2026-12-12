@@ -16,7 +16,6 @@ from osp_eval.cases import CaseSpec
 OLD_API = re.compile(
     r"\bjava\.util\.Date\b|\bnew Date\(|\bDate\(\)|\bSimpleDateFormat\b|\bCalendar\.getInstance\b|\bjava\.sql\.Timestamp\b"
 )
-REUSE = re.compile(r"DateTimeUtils\.formatForZone")
 FORMATTER = re.compile(r"DateTimeFormatter\.ofPattern|SimpleDateFormat\(")
 MVN_TIMEOUT = 900
 
@@ -121,17 +120,155 @@ def _added_lines(old: str, new: str):
             yield from new_lines[j1:j2]
 
 
-def _util_uses(root: Path) -> int:
-    """How many `DateTimeUtils.formatForZone` uses the files under root/src/main hold, the util's own file aside."""
+def _code_only(text: str, kotlin: bool) -> str:
+    """Blank comments and string contents (keeping newlines); Kotlin `${...}` templates stay as code."""
+    out, n = list(text), len(text)
+
+    def blank(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    def code(i, in_template):
+        depth = 0
+        while i < n:
+            c = text[i]
+            if text.startswith("//", i):
+                j = text.find("\n", i)
+                j = n if j < 0 else j
+                blank(i, j)
+                i = j
+            elif text.startswith("/*", i):
+                j = text.find("*/", i + 2)
+                j = n if j < 0 else j + 2
+                blank(i, j)
+                i = j
+            elif c == '"':
+                i = string(i, '"""' if text.startswith('"""', i) else '"')
+            elif c == "'":
+                j = i + 1
+                while j < n and text[j] not in "'\n":
+                    j += 2 if text[j] == "\\" else 1
+                blank(i, j + 1)
+                i = j + 1
+            elif in_template and c == "{":
+                depth += 1
+                i += 1
+            elif in_template and c == "}":
+                if depth == 0:
+                    return i
+                depth -= 1
+                i += 1
+            else:
+                i += 1
+        return n
+
+    def string(i, quote):
+        blank(i, i + len(quote))
+        i += len(quote)
+        while i < n:
+            if text.startswith(quote, i):
+                blank(i, i + len(quote))
+                return i + len(quote)
+            if quote == '"' and text[i] == "\n":
+                return i
+            if kotlin and text.startswith("${", i):
+                blank(i, i + 2)
+                i = code(i + 2, True)
+                blank(i, i + 1)
+                i += 1
+            elif quote == '"' and text[i] == "\\":
+                blank(i, i + 2)
+                i += 2
+            else:
+                blank(i, i + 1)
+                i += 1
+        return n
+
+    code(0, False)
+    return "".join(out)
+
+
+UTIL = "DateTimeUtils"
+_JAVA_STATIC = re.compile(r"\bstatic\b[^;=(){}]*?\b(\w+)\s*\(")
+_KOTLIN_FUN = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.?<>]+\.)?(\w+)\s*\(")
+_KOTLIN_OBJECT = re.compile(r"\bobject\s+%s\b[^{]*\{" % UTIL)
+_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.M)
+_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+(?:\.\*)?)", re.M)
+
+
+def _sources(root: Path):
     main = root / "src" / "main"
-    total = 0
     for path in sorted(main.rglob("*")) if main.is_dir() else []:
-        if path.is_symlink() or not path.is_file() or path.name.startswith("DateTimeUtils."):
+        if not path.is_symlink() and path.is_file() and path.suffix in (".java", ".kt"):
+            try:
+                yield path, _code_only(path.read_text(encoding="utf-8", errors="replace"), path.suffix == ".kt")
+            except OSError:
+                continue
+
+
+def _util_api(root: Path):
+    """The util's callable functions under root: (class-qualified members, Kotlin top-level functions, package)."""
+    members, top, package = set(), set(), ""
+    for path, code in _sources(root):
+        if not path.name.startswith(UTIL + "."):
             continue
-        try:
-            total += len(REUSE.findall(path.read_text(encoding="utf-8", errors="replace")))
-        except OSError:
+        found = _PACKAGE.search(code)
+        package = found.group(1) if found else package
+        if path.suffix == ".java":
+            members.update(m.group(1) for m in _JAVA_STATIC.finditer(code))
             continue
+        body = _KOTLIN_OBJECT.search(code)
+        start, end, depth = (body.end(), len(code), 0) if body else (len(code), len(code), 0)
+        if body:
+            depth = code[:start].count("{") - code[:start].count("}")
+            level = depth
+            for k in range(start, len(code)):
+                level += {"{": 1, "}": -1}.get(code[k], 0)
+                if level < depth:
+                    end = k
+                    break
+        for m in _KOTLIN_FUN.finditer(code):
+            at = code[:m.start()].count("{") - code[:m.start()].count("}")
+            if start <= m.start() < end and at == depth:
+                members.add(m.group(1))
+            elif at == 0:
+                top.add(m.group(1))
+    return members, top, package
+
+
+def _util_calls(root: Path) -> int:
+    """How many calls into the util the code under root/src/main makes, the util's own file aside.
+
+    A call is `DateTimeUtils.<fn>(` for a function the util declares, or a bare `<fn>(` (or `x.<fn>(`)
+    where the file imports that function or, for a Kotlin top-level function, shares the util's
+    package. Comments and string contents do not count; an import alone does not count.
+    """
+    members, top, package = _util_api(root)
+    owner = (package + "." if package else "") + UTIL
+    total = 0
+    for path, code in _sources(root):
+        if path.name.startswith(UTIL + "."):
+            continue
+        if members:
+            total += len(re.findall(r"\b%s\s*\.\s*(?:%s)\s*\(" % (UTIL, "|".join(sorted(members))), code))
+        bare = set()
+        for imported in _IMPORT.findall(code):
+            head, _, name = imported.rpartition(".")
+            if head == owner:
+                bare |= members if name == "*" else members & {name}
+            elif head == package and package:
+                bare |= top if name == "*" else top & {name}
+        found = _PACKAGE.search(code)
+        if package and found and found.group(1) == package:
+            bare |= top
+        if not bare:
+            continue
+        for m in re.finditer(r"(?<![\w$])(?:%s)\s*\(" % "|".join(sorted(bare)), code):
+            before = code[max(0, m.start() - 120):m.start()]
+            if re.search(r"\b%s\s*\.\s*$" % UTIL, before) or re.search(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.?<>]+\.)?$", before):
+                continue
+            total += 1
     return total
 
 
@@ -153,8 +290,9 @@ def date_check(workspace: Path, fixture_dir: Path) -> Dict:
             old_api += 1 if OLD_API.search(line) else 0
             if FORMATTER.search(line) and not path.name.startswith("DateTimeUtils."):
                 duplicates += 1
-    # Editing the closing parens of the line that already calls the util is not reuse: the count must rise.
-    reuses = _util_uses(workspace) > _util_uses(fixture_dir)
+    # Reuse means more calls into the util than the fixture makes, each tree read with its own util:
+    # editing the line that already calls it is not reuse, a new util function called from outside is.
+    reuses = _util_calls(workspace) > _util_calls(fixture_dir)
     return {"old_api_added": old_api, "reuses_util": reuses, "formatter_duplicates": duplicates}
 
 

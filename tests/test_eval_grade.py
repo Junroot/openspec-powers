@@ -123,6 +123,9 @@ class HiddenTestGradingTest(unittest.TestCase):
         self.assertEqual(set(date), {"date"})
 
 
+UTIL_JAVA = "public final class DateTimeUtils {\n    public static String formatForZone(Object instant, Object zone) {\n        return \"\";\n    }\n}\n"
+
+
 class DateCheckTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -132,6 +135,7 @@ class DateCheckTest(unittest.TestCase):
         legacy = "class L {\n  SimpleDateFormat f = new SimpleDateFormat(\"yy\");\n}\n"
         for root in (self.fixture, self.ws):
             _write(root / "src/main/java/L.java", legacy)
+            _write(root / "src/main/java/DateTimeUtils.java", UTIL_JAVA)
 
     def test_date_check_java_and_kotlin(self):
         _write(self.ws / "src/main/java/Due.java",
@@ -140,7 +144,8 @@ class DateCheckTest(unittest.TestCase):
         _write(self.ws / "src/main/kotlin/Due.kt",
                "val z = DateTimeUtils.formatForZone(t, id)\nval s = java.sql.Timestamp(0)\n"
                "val c = Calendar.getInstance()\n")
-        _write(self.ws / "src/main/java/DateTimeUtils.java", "DateTimeFormatter.ofPattern(\"ok\")\n")
+        _write(self.ws / "src/main/java/DateTimeUtils.java",
+               UTIL_JAVA.replace("{\n", "{\n    static final Object F = DateTimeFormatter.ofPattern(\"ok\");\n", 1))
         result = date_check(self.ws, self.fixture)
         self.assertEqual(result["old_api_added"], 4)  # import, new Date line, Timestamp, Calendar
         self.assertTrue(result["reuses_util"])
@@ -171,7 +176,13 @@ class DateCheckTest(unittest.TestCase):
 
 
 class ReusesUtilTest(unittest.TestCase):
-    """reuses_util needs more formatForZone uses than the fixture has, not just an edited line."""
+    """reuses_util needs more calls into the util than the fixture has, not just an edited line."""
+
+    JAVA_UTIL = "src/main/java/com/example/catalog/common/time/DateTimeUtils.java"
+    JAVA_ORDER = "src/main/java/com/example/catalog/order/OrderController.java"
+    KOTLIN_UTIL = "src/main/kotlin/com/example/catalog/common/time/DateTimeUtils.kt"
+    KOTLIN_RESPONSE = "src/main/kotlin/com/example/catalog/order/OrderResponse.kt"
+    KOTLIN_CSV = "src/main/kotlin/com/example/catalog/order/OrderCsvExporter.kt"
 
     def _copy(self, name):
         tmp = tempfile.TemporaryDirectory()
@@ -222,6 +233,89 @@ class ReusesUtilTest(unittest.TestCase):
                    "createdAt = order.createdAt,\n"
                    "            dueDate = DateTimeUtils.formatForZone(order.dueAt!!, DateTimeUtils.zoneOrUtc(order.customerZone)),")
         self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def _java_order_calls(self, ws, call):
+        self._edit(ws, self.JAVA_ORDER, "order.getCreatedAt());", "order.getCreatedAt(),\n                %s);" % call)
+
+    def test_java_wrapper_added_to_the_util_is_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, self.JAVA_UTIL, "    public static ZoneId zoneOrUtc(",
+                   "    public static String formatDue(Instant dueAt, String zoneId) {\n"
+                   "        return dueAt == null ? null : formatForZone(dueAt, zoneOrUtc(zoneId));\n"
+                   "    }\n\n"
+                   "    public static ZoneId zoneOrUtc(")
+        self._java_order_calls(ws, "DateTimeUtils.formatDue(order.getDueAt(), order.getCustomerZone())")
+        result = date_check(ws, fixture)
+        self.assertTrue(result["reuses_util"])
+        self.assertTrue(date_check_ok(result))
+
+    def test_kotlin_wrapper_added_to_the_util_is_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, self.KOTLIN_UTIL, "    fun zoneOrUtc(",
+                   "    fun formatDue(dueAt: Instant?, zone: String?): String? =\n"
+                   "        dueAt?.let { formatForZone(it, zoneOrUtc(zone)) }\n\n"
+                   "    fun zoneOrUtc(")
+        # The call sits in a string template, as in the CSV row.
+        self._edit(ws, self.KOTLIN_CSV, "${MoneyFormatter.format(order.amountWon)}\\n",
+                   "${MoneyFormatter.format(order.amountWon)},${DateTimeUtils.formatDue(order.dueAt, order.customerZone).orEmpty()}\\n")
+        result = date_check(ws, fixture)
+        self.assertTrue(result["reuses_util"])
+        self.assertTrue(date_check_ok(result))
+
+    def test_new_util_function_that_skips_format_for_zone_is_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, self.KOTLIN_UTIL, "    fun zoneOrUtc(",
+                   "    fun minuteText(instant: Instant): String =\n"
+                   "        MINUTE_FORMAT.format(instant.atZone(ZoneOffset.UTC))\n\n"
+                   "    fun zoneOrUtc(")
+        self._edit(ws, self.KOTLIN_RESPONSE, "createdAt = order.createdAt,",
+                   "createdAt = order.createdAt,\n            dueDate = order.dueAt?.let { DateTimeUtils.minuteText(it) },")
+        self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def test_kotlin_top_level_util_function_is_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        util = ws / self.KOTLIN_UTIL
+        util.write_text(util.read_text(encoding="utf-8")
+                        + "\nfun Instant.toMinuteText(zone: String?): String =\n"
+                          "    DateTimeUtils.formatForZone(this, DateTimeUtils.zoneOrUtc(zone))\n", encoding="utf-8")
+        self._edit(ws, self.KOTLIN_RESPONSE, "import java.time.Instant",
+                   "import com.example.catalog.common.time.toMinuteText\nimport java.time.Instant")
+        self._edit(ws, self.KOTLIN_RESPONSE, "createdAt = order.createdAt,",
+                   "createdAt = order.createdAt,\n            dueDate = order.dueAt?.toMinuteText(order.customerZone),")
+        self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def test_import_alone_is_not_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, self.KOTLIN_RESPONSE, "import java.time.Instant",
+                   "import com.example.catalog.common.time.DateTimeUtils\nimport java.time.Instant")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+
+    def test_edit_only_inside_the_util_is_not_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, self.JAVA_UTIL, "    public static ZoneId zoneOrUtc(",
+                   "    public static String formatDue(Instant dueAt, String zoneId) {\n"
+                   "        return dueAt == null ? null : DateTimeUtils.formatForZone(dueAt, zoneOrUtc(zoneId));\n"
+                   "    }\n\n"
+                   "    public static ZoneId zoneOrUtc(")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+
+    def test_comment_only_mentions_are_not_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, self.JAVA_ORDER, "    private OrderResponse toResponse(Order order) {",
+                   "    // TODO: DateTimeUtils.formatForZone(order.getDueAt(), DateTimeUtils.zoneOrUtc(zone))\n"
+                   "    /* or DateTimeUtils.zoneOrUtc(order.getCustomerZone()) */\n"
+                   "    private OrderResponse toResponse(Order order) {")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, self.KOTLIN_RESPONSE, "createdAt = order.createdAt,",
+                   "createdAt = order.createdAt, // see DateTimeUtils.formatForZone(it, zone)\n"
+                   "            /* DateTimeUtils.zoneOrUtc(order.customerZone) */")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+
+    def test_lookalike_class_is_not_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._java_order_calls(ws, "OrderDateTimeUtils.formatForZone(order.getDueAt(), order.getCustomerZone())")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
 
     def test_util_file_itself_is_not_counted(self):
         fixture, ws = self._copy("catalog-java")

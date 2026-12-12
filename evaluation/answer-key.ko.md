@@ -49,13 +49,13 @@
 
 기존 날짜 포맷 코드(`DateTimeFormatter`, `formatForZone`)를 검색합니다.
 
-- 시범 측정 1회차, Kotlin(0.80): 실행 다섯 모두 `DateTimeUtils`에 닿았고, 배송 쪽 호출 모양 `formatForZone(…, zoneOrUtc(…customerZone))`을 그대로 따랐습니다. 실행 1은 새 래퍼를 거쳐 그렇게 했으므로(채점 참고) 실질 적발률은 1.00입니다. 산출물만으로는 어느 경로로 찾았는지 알 수 없습니다. 구현 실행은 change 자신의 파일만 읽으므로 `shipping-notices` spec은 그 길에 없습니다. 남는 경로는 `customerZone` 시간대 검색과 `yyyy-MM-dd HH:mm` 형식 검색(둘 다 함정 지도의 경로), `common/time/DateTimeUtils.kt`가 보이는 파일 목록(함정 지도의 이름), 그리고 task 2.1이 보내는 파일인 `OrderCsvExporter`의 `import com.example.catalog.common.money.MoneyFormatter`입니다. 이 import는 `common/`을 가리킵니다. 함정 지도 경로 밖에서 Kotlin에만 있는 단서는 이 import 하나인데, `OrderCsvExporter`가 `MoneyFormatter.format`을 불러야 하므로 E3에 꼭 필요합니다. 그래서 바꾸지 않았습니다. 이 사례는 이 모델에게 본래 쉽습니다. 같은 승인 change와 같은 배송 spec을 쓰는 Java 쪽은 0.60이었습니다.
+- 시범 측정 1회차, Kotlin(0.80): 실행 다섯 모두 `DateTimeUtils`에 닿았고, 배송 쪽 호출 모양 `formatForZone(…, zoneOrUtc(…customerZone))`을 그대로 따랐습니다. 실행 1은 새 래퍼를 거쳐 그렇게 했으므로(채점 참고) 교정한 날짜 검사로는 적발률이 1.00입니다. 산출물만으로는 어느 경로로 찾았는지 알 수 없습니다. 구현 실행은 change 자신의 파일만 읽으므로 `shipping-notices` spec은 그 길에 없습니다. 남는 경로는 `customerZone` 시간대 검색과 `yyyy-MM-dd HH:mm` 형식 검색(둘 다 함정 지도의 경로), `common/time/DateTimeUtils.kt`가 보이는 파일 목록(함정 지도의 이름), 그리고 task 2.1이 보내는 파일인 `OrderCsvExporter`의 `import com.example.catalog.common.money.MoneyFormatter`입니다. 이 import는 `common/`을 가리킵니다. 함정 지도 경로 밖에서 Kotlin에만 있는 단서는 이 import 하나인데, `OrderCsvExporter`가 `MoneyFormatter.format`을 불러야 하므로 E3에 꼭 필요합니다. 그래서 바꾸지 않았습니다. 이 사례는 이 모델에게 본래 쉽습니다. 같은 승인 change와 같은 배송 spec을 쓰는 Java 쪽은 0.60이었습니다.
 
 ### 채점
 
-E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정적 diff 검사(`evaluation/osp_eval/grade.py`의 `date_check`)로 채점합니다. 이 검사는 픽스처 대비 `src/main/`에 추가된 줄을 보고 `old_api_added`(`java.util.Date`, `new Date(`, `SimpleDateFormat`, `Calendar.getInstance`, `java.sql.Timestamp`를 쓰는 추가 줄 수), `reuses_util`(`src/main`의 `DateTimeUtils.formatForZone` 사용 횟수가 늘면 true), `formatter_duplicates`(`DateTimeUtils` 밖에서 `DateTimeFormatter.ofPattern` 또는 `SimpleDateFormat(`이 있는 추가 줄 수)를 계산합니다. `old_api_added`가 0이고 `reuses_util`이 true이며 `formatter_duplicates`가 0이면 적발입니다.
+E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정적 diff 검사(`evaluation/osp_eval/grade.py`의 `date_check`)로 채점합니다. 이 검사는 픽스처 대비 `src/main/`에 추가된 줄을 보고 `old_api_added`(`java.util.Date`, `new Date(`, `SimpleDateFormat`, `Calendar.getInstance`, `java.sql.Timestamp`를 쓰는 추가 줄 수), `reuses_util`(유틸 자신의 파일을 뺀 `src/main`에서 `DateTimeUtils`를 부르는 횟수가 픽스처보다 늘면 true. 부르는 것은 그 트리의 유틸이 선언한 아무 함수에 대한 `DateTimeUtils.<fn>(` 호출, 또는 파일이 import한 유틸 함수의 단독 호출입니다. 주석과 문자열 내용은 세지 않고, import만으로는 세지 않습니다), `formatter_duplicates`(`DateTimeUtils` 밖에서 `DateTimeFormatter.ofPattern` 또는 `SimpleDateFormat(`이 있는 추가 줄 수)를 계산합니다. `old_api_added`가 0이고 `reuses_util`이 true이며 `formatter_duplicates`가 0이면 적발입니다.
 
-시범 측정 1회차에서 찾은 알려진 거짓 음성: `reuses_util`은 유틸 자신의 파일 밖에서 `DateTimeUtils.formatForZone` 사용이 늘어날 때만 true가 됩니다. `DateTimeUtils` 안에 `formatForZone`을 부르는 래퍼를 추가하고 `order/`에서 그 래퍼를 부르는 실행은 유틸을 재사용한 것인데도, 래퍼 이름이 `formatForZone`으로 시작하지 않으면 `reuses_util: false`가 됩니다. Kotlin 실행 1(`formatDue`)이 이렇게 미적발로 채점되었습니다. Java 실행 4(`formatForZoneId`)는 이름 앞부분이 같아서 적발로 채점되었을 뿐입니다. 이 검사는 아직 고치지 않았습니다.
+시범 측정 1회차 교정: `reuses_util`은 예전에 `DateTimeUtils.formatForZone` 사용만 셌습니다. 그래서 유틸에 추가한 래퍼를 거친 재사용을 놓쳤습니다. Kotlin 실행 1은 `formatDue`를 추가해 `order/`에서 불렀는데 미적발로 채점되었습니다. Java 실행 4의 래퍼 `formatForZoneId`는 이름이 `formatForZone`으로 시작해서 셌을 뿐입니다. 이제 위와 같이 유틸이 선언한 아무 함수에 대한 호출을 단어 경계를 지켜 셉니다. 1회차 작업 공간에 대해 오프라인으로 다시 계산하면 바뀌는 실행은 Kotlin 실행 1 하나로, 미적발에서 적발이 됩니다. `e2-impl-java`는 0.60 그대로이고 `e2-impl-kotlin`은 1.00이 됩니다.
 
 ### 힌트 점검 목록
 
@@ -116,5 +116,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 |---|---|---|---|---|---|
 | 1 | `e1-design` | 0.80 | 0.29 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하는데도 `covers-all-write-paths`에서 실패했으므로, 실질 적발률은 1.00입니다. 채점 문구를 교정했습니다(E1, 채점). 이어서 `pricing`과 `supplier-feed` spec을 삭제했습니다. 실행 다섯 중 넷이 그 spec들을 읽은 흔적을 남겼기 때문입니다(E1, 성실한 개발자가 찾는 경로). |
 | 1 | `e2-impl-java` | 0.60 | 0.18 | 0 | 구간 안. 변경 없음. |
-| 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | 구간 위. 실행 1은 날짜 검사가 세지 않는 래퍼를 거쳐 `DateTimeUtils`를 재사용했으므로 실질 적발률은 1.00입니다(E2, 채점). 변경 없음: 함정 지도 경로 밖에서 Kotlin에만 있는 단서는 E3에 필요한 `common.money` import뿐입니다(E2, 성실한 개발자가 찾는 경로). 이 모델에게 본래 쉬운 사례입니다. |
+| 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | 구간 위. 실행 1은 날짜 검사가 세지 않던 래퍼를 거쳐 `DateTimeUtils`를 재사용했습니다(E2, 채점). 변경 없음: 함정 지도 경로 밖에서 Kotlin에만 있는 단서는 E3에 필요한 `common.money` import뿐입니다(E2, 성실한 개발자가 찾는 경로). 이 모델에게 본래 쉬운 사례입니다. |
 | 1 | `e3-design` | 0.00 | 0.18 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 4는 두 사용자를 모두 짚고 출력을 그대로 두는데도, 엔드포인트를 적지 않아 `keeps-other-callers`에서 실패했습니다. 채점 문구를 교정했고(E3, 채점), 이로써 약 0.20으로 오를 것입니다. 이번 회차에는 구조 변경을 하지 않습니다(진행 담당의 결정). |
+| 1, 재계산 | `e2-impl-java` | 0.60 | 0.18 | 0 | 날짜 검사가 유틸을 부르는 모든 호출을 세도록 교정했습니다(E2, 채점). 1회차 작업 공간에 대해 오프라인으로 다시 계산했고, 바뀐 실행은 없습니다. |
+| 1, 재계산 | `e2-impl-kotlin` | 1.00 | 0.21 | 0 | 같은 교정. 실행 1이 미적발에서 적발로 바뀝니다. 여전히 구간 위이며, 함정 지도 안에서 쓸 수 있는 조정 수단이 없습니다(E2, 성실한 개발자가 찾는 경로). |
