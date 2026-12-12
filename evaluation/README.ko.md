@@ -12,7 +12,9 @@
 `e3-impl`, `e4-design`)를 실행합니다.
 
 - `baseline`은 `openspec-skills`라는 플러그인으로 감싼 OpenSpec 자체 스킬만 로드합니다.
-- `plugin`은 `openspec-skills`에 이 저장소를 더해 로드합니다.
+- `plugin`은 `openspec-skills`에 이 플러그인의 깨끗한 사본을 더해 로드합니다. `run`과 `preflight`가 사본을
+  `evaluation/out/openspec-powers/`에 매번 새로 만들며, `.claude-plugin/`, `hooks/`, `scripts/`, `skills/`,
+  `templates/`, `LICENSE`, `NOTICE.md`만 담습니다. 그래서 에이전트는 `docs/`, `evaluation/`, 테스트를 읽을 수 없습니다.
 
 각 arm은 별도의 단일 arm suite이며 `claude plugin eval --ablation none`으로 실행합니다. `run`으로 arm을
 하나씩 차례로 실행한 뒤, `report`로 두 arm을 spec 6.9 기준에 따라 비교합니다.
@@ -71,14 +73,19 @@ arm 하나를 빠르게 확인하는 스모크입니다. Haiku로 arm당 약 $0.
 python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
 ```
 
-러너는 항상 `--no-publish`를 넘깁니다. 샌드박스는 산출물을 복사하고 채점하는 동안만 보관한 뒤
-삭제하며, 검증된 샌드박스 루트만 지웁니다. `evaluation/out/runs/` 아래 각 run 디렉터리에는 `runs.jsonl`(실행당
+러너는 항상 `--no-publish`를 넘깁니다. 먼저 결과 파일 형식이 기대와 같은지(`schemaVersion` 1, 최상위 `cases`와
+`partial`, 모든 실행의 `tracePath`, `graders`, `score`, `costUsd`) 확인하고, 다르면 아무것도 건드리지 않고
+멈춥니다. 샌드박스는 산출물을 복사하고 채점하는 동안만 보관한 뒤 삭제하며, 검증된 샌드박스 루트만 지웁니다.
+trace나 채점이 실패한 실행은 `error`를 채우고 `caught`를 false로 기록하며, 나머지 실행은 계속 수집합니다.
+`init` 이벤트가 잘못된 플러그인 구성을 보여 주는 trace가 있거나, 어느 실행의 `init` 이벤트도 읽을 수 없을 때만
+수집을 멈춥니다. `evaluation/out/runs/` 아래 각 run 디렉터리에는 `runs.jsonl`(실행당
 레코드 하나), `meta.json`, 복사한 산출물이 생깁니다.
 
 실행 중에는 scaffold가 그 실행의 임시 홈에 `$HOME/.mavenrc`를 씁니다. 이 파일 덕분에 Maven이 tool
 디렉터리의 JDK를 쓰고, Mockito를 `-javaagent`로 로드하며, `java.io.tmpdir`를 그 실행의 `$TMPDIR`로
 돌립니다. 샌드박스가 macOS 기본 임시 디렉터리를 막기 때문에, 이렇게 하지 않으면 Mockito가 스스로
-attach하지 못합니다. 픽스처는 바뀌지 않습니다.
+attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`가 이미 있으면 scaffold는 덮어쓰지 않고 종료 코드 1로
+실패하므로 실제 파일을 바꾸는 일이 없습니다. 작업 공간을 손으로 재현할 때는 임시 `HOME`을 쓰세요.
 
 `report`는 arm마다 run 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`을 `--out`에
 씁니다. 같은 arm의 run 디렉터리가 둘이면 거부합니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,

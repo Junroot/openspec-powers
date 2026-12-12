@@ -184,13 +184,17 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     if not aggregate.is_file():
         out("run: no aggregate-result.json in %s" % os.path.relpath(str(run_dir), str(REPO)))
         return 1
+    try:
+        doc = collect_mod.load_aggregate(aggregate)  # rejects an unknown result format before anything is collected
+    except collect_mod.AggregateFormatError as exc:
+        out("run: %s; refusing to collect (kept sandboxes are left in place)" % exc)
+        return 1
     records = collect_fn(aggregate, args.arm, REPO, tool_dir, run_dir / "artifacts")
-    doc = json.loads(aggregate.read_text(encoding="utf-8"))
     (run_dir / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
     meta = {
         "arm": args.arm, "model": args.model, "judge_model": args.judge_model, "runs": args.runs,
         "claude_version": doc.get("claudeVersion"), "openspec_version": openspec_version,
-        "started": doc.get("startedAt"), "partial": bool(doc.get("partial")), "cost_usd": doc.get("costUsd"),
+        "started": doc.get("startedAt"), "partial": bool(doc["partial"]), "cost_usd": doc.get("costUsd"),
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     out("run: %d records in %s (cost %s, partial=%s)" % (

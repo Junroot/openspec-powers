@@ -21,11 +21,20 @@ class ArmMismatch(Exception):
     """A run's loaded plugins do not match the arm it claims to belong to."""
 
 
+class AggregateFormatError(Exception):
+    """The `claude plugin eval` result is not in the format this runner understands."""
+
+
+SCHEMA_VERSION = 1
+_RUN_KEYS = ("tracePath", "graders", "score", "costUsd")
+
+
 @dataclass
 class TraceInfo:
     tokens: Optional[int] = None
     models: List[str] = field(default_factory=list)
     plugins: Set[str] = field(default_factory=set)
+    has_init: bool = False
 
 
 def parse_trace(path: Path) -> TraceInfo:
@@ -43,6 +52,7 @@ def parse_trace(path: Path) -> TraceInfo:
         if not isinstance(event, dict):
             continue
         if isinstance(event.get("slash_commands"), list):
+            info.has_init = True
             for command in event["slash_commands"]:
                 if isinstance(command, str) and ":" in command:
                     info.plugins.add(command.split(":", 1)[0])
@@ -170,23 +180,60 @@ def _record(arm, name, index, entry, graders, error, info, rel, graded, spec) ->
     }
 
 
+def load_aggregate(aggregate: Path) -> dict:
+    """Read and validate the result file before anything is touched; raise AggregateFormatError otherwise."""
+    try:
+        doc = json.loads(Path(aggregate).read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise AggregateFormatError("aggregate result is not valid JSON: %s" % exc)
+    if not isinstance(doc, dict):
+        raise AggregateFormatError("aggregate result is not a JSON object")
+    if doc.get("schemaVersion") != SCHEMA_VERSION:
+        raise AggregateFormatError("unsupported aggregate schemaVersion %r (expected %d)" % (doc.get("schemaVersion"), SCHEMA_VERSION))
+    for key in ("cases", "partial"):
+        if key not in doc:
+            raise AggregateFormatError("aggregate result has no top-level %r key" % key)
+    if not isinstance(doc["cases"], list):
+        raise AggregateFormatError("aggregate 'cases' is not a list")
+    for case in doc["cases"]:
+        if not isinstance(case, dict) or "name" not in case:
+            raise AggregateFormatError("an aggregate case has no 'name'")
+        arms = case.get("arms")
+        if not isinstance(arms, dict) or not isinstance(arms.get("with"), list):
+            raise AggregateFormatError("case %s has no arms.with list" % case["name"])
+        for entry in arms["with"]:
+            if not isinstance(entry, dict):
+                raise AggregateFormatError("case %s has a run that is not an object" % case["name"])
+            for key in _RUN_KEYS:
+                if key not in entry:
+                    raise AggregateFormatError("case %s has a run without the %r key" % (case["name"], key))
+    return doc
+
+
+def _failure(exc: Exception) -> str:
+    return _scrub("%s: %s" % (type(exc).__name__, exc))
+
+
 def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Path, grade=grade_workspace) -> List[dict]:
-    """One record per run. A run whose trace path is missing or not a valid kept root is recorded with an
-    `error`, tokens None and caught False; it is never graded, and nothing at that path is touched."""
-    doc = json.loads(Path(aggregate).read_text(encoding="utf-8"))
+    """One record per run. A run whose trace path is missing or not a valid kept root, or whose trace or grading
+    fails, is recorded with an `error`, caught False and grade None; nothing at an invalid path is touched.
+    ArmMismatch is raised when a trace positively shows the wrong plugin set, or when no run could be verified."""
+    doc = load_aggregate(aggregate)
     runs = []
-    for case in doc.get("cases", []):
-        for index, entry in enumerate((case.get("arms") or {}).get("with") or []):
-            runs.append((case["name"], index, entry))
+    for case in doc["cases"]:
+        spec = case_by_name(case["name"])
+        for index, entry in enumerate(case["arms"]["with"]):
+            runs.append((spec, index, entry))
     records = []
     roots = []  # type: List[Path]
-    for _name, _index, entry in runs:
+    for _spec, _index, entry in runs:
         root = kept_root(entry.get("tracePath"))
         if root is not None and root not in roots:
             roots.append(root)
+    attempted = verified = 0
     try:
-        for name, index, entry in runs:
-            spec = case_by_name(name)
+        for spec, index, entry in runs:
+            name = spec.name
             graders = _grader_results(entry.get("graders"))
             trace = entry.get("tracePath")
             root = kept_root(trace)
@@ -195,20 +242,34 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
                 error = _scrub(entry.get("error")) or why
                 records.append(_record(arm, name, index, entry, graders, error, TraceInfo(), None, None, spec))
                 continue
-            _make_writable(root)
-            _make_writable(root / "sealed")
-            info = parse_trace(Path(trace))
-            check_arm(arm, info.plugins)
-            workspace = root / "sealed" / "home" / "cwd"
-            dest = Path(artifacts) / name / str(index)
-            rel = os.path.relpath(str(dest), str(Path(artifacts).parent))
-            error = _scrub(entry.get("error"))
-            if not workspace.is_dir():
-                records.append(_record(arm, name, index, entry, graders, error or "workspace missing", info, None, None, spec))
-                continue
-            _copy_artifacts(workspace, dest)
-            graded = grade(workspace, spec, repo, tool_dir)
-            records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec))
+            attempted += 1
+            info = TraceInfo()
+            try:
+                _make_writable(root)
+                _make_writable(root / "sealed")
+                info = parse_trace(Path(trace))
+                if not info.has_init:
+                    records.append(_record(arm, name, index, entry, graders,
+                                           _scrub(entry.get("error")) or "trace has no init event", TraceInfo(), None, None, spec))
+                    continue
+                check_arm(arm, info.plugins)
+                verified += 1
+                workspace = root / "sealed" / "home" / "cwd"
+                dest = Path(artifacts) / name / str(index)
+                rel = os.path.relpath(str(dest), str(Path(artifacts).parent))
+                error = _scrub(entry.get("error"))
+                if not workspace.is_dir():
+                    records.append(_record(arm, name, index, entry, graders, error or "workspace missing", info, None, None, spec))
+                    continue
+                _copy_artifacts(workspace, dest)
+                graded = grade(workspace, spec, repo, tool_dir)
+                records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec))
+            except ArmMismatch:
+                raise
+            except Exception as exc:  # one bad run must not lose the suite
+                records.append(_record(arm, name, index, entry, graders, _failure(exc), info, None, None, spec))
+        if attempted and not verified:
+            raise ArmMismatch("no run's trace has an init event, so arm %s could not be verified" % arm)
     finally:
         for root in roots:
             _remove(root)

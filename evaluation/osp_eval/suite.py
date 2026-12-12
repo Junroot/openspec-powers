@@ -10,6 +10,9 @@ from pathlib import Path
 from osp_eval.cases import CASES
 
 OPENSPEC_PLUGIN = "openspec-skills"
+OWN_PLUGIN = "openspec-powers"
+# Everything the plugin needs at run time; docs/, evaluation/ and tests/ hold the answer keys and stay out.
+PLUGIN_PATHS = (".claude-plugin", "hooks", "scripts", "skills", "templates", "LICENSE", "NOTICE.md")
 _ENV = {"OPENSPEC_TELEMETRY": "0"}
 
 
@@ -34,6 +37,23 @@ def build_openspec_plugin(dest: Path, run=subprocess.run) -> str:
     return version
 
 
+def stage_plugin(repo: Path, dest: Path) -> Path:
+    """Copy only the runtime files of this repo's plugin to `dest`, fresh each time."""
+    if dest.exists():
+        shutil.rmtree(str(dest))
+    dest.mkdir(parents=True)
+    for name in PLUGIN_PATHS:
+        src = repo / name
+        if src.is_dir():
+            shutil.copytree(str(src), str(dest / name), symlinks=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
+        elif src.is_file():
+            shutil.copyfile(str(src), str(dest / name))
+        else:
+            raise FileNotFoundError("plugin path %s is missing from %s" % (name, repo))
+    return dest
+
+
 def build_suite(arm: str, out: Path, repo: Path, tool_dir: Path, smoke: bool = False) -> Path:
     """Copy the cases into out/suite-<arm>/, adding plugins and the scaffold script."""
     if arm not in ("baseline", "plugin"):
@@ -42,7 +62,7 @@ def build_suite(arm: str, out: Path, repo: Path, tool_dir: Path, smoke: bool = F
     if suite.exists():
         shutil.rmtree(str(suite))
     suite.mkdir(parents=True)
-    plugins = [out / OPENSPEC_PLUGIN] + ([repo] if arm == "plugin" else [])
+    plugins = [out / OPENSPEC_PLUGIN] + ([stage_plugin(repo, out / OWN_PLUGIN)] if arm == "plugin" else [])
     for case in CASES:
         if (case.stage == "smoke") != smoke:
             continue

@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import run as runner
@@ -164,8 +165,8 @@ class CollectTest(CollectBase):
         def boom(ws, spec, repo, tool):
             raise RuntimeError("grading blew up")
 
-        with self.assertRaises(RuntimeError):
-            self.run_collect(agg, grade=boom)
+        records = self.run_collect(agg, grade=boom)
+        self.assertEqual([r["caught"] for r in records], [False, False])
         self.assertFalse(r0.exists())
         self.assertFalse(r1.exists())
 
@@ -268,6 +269,111 @@ class MissingTraceTest(CollectBase):
         self.assertEqual(bad["index"], 1)
 
 
+class PerRunFailureTest(CollectBase):
+    def _empty_trace_run(self):
+        root = self.make_run("trace-baseline.jsonl")
+        (root / "out" / "trace.jsonl").write_text("", encoding="utf-8")
+        return root
+
+    def test_trace_without_init_is_a_per_run_error(self):
+        good, bad = self.make_run("trace-baseline.jsonl"), self._empty_trace_run()
+        records = self.run_collect(self.aggregate([("e1-impl", [self.entry(good), self.entry(bad)])]))
+        self.assertEqual(len(records), 2)
+        self.assertIsNotNone(records[0]["tokens"])
+        self.assertTrue(records[1]["error"])
+        self.assertNotIn("/", records[1]["error"])
+        self.assertEqual((records[1]["caught"], records[1]["grade"]), (False, None))
+        self.assertFalse(good.exists() or bad.exists())
+
+    def test_every_run_without_init_raises(self):
+        a, b = self._empty_trace_run(), self._empty_trace_run()
+        with self.assertRaises(collect.ArmMismatch):
+            self.run_collect(self.aggregate([("e1-impl", [self.entry(a), self.entry(b)])]))
+        self.assertFalse(a.exists() or b.exists())
+
+    def test_grading_exception_is_recorded_and_others_collected(self):
+        r0, r1 = self.make_run("trace-baseline.jsonl"), self.make_run("trace-baseline.jsonl")
+        calls = []
+
+        def grade(ws, spec, repo, tool):
+            calls.append(ws)
+            if len(calls) == 1:
+                raise RuntimeError("bad xml in %s/surefire.xml" % ws)
+            return {"hidden": {"status": "passed", "tests": {}}}
+
+        records = self.run_collect(self.aggregate([("e1-impl", [self.entry(r0), self.entry(r1)])]), grade=grade)
+        self.assertEqual(len(records), 2)
+        self.assertIn("RuntimeError", records[0]["error"])
+        self.assertNotIn(str(self.tmp), records[0]["error"])
+        self.assertEqual((records[0]["caught"], records[0]["grade"]), (False, None))
+        self.assertTrue(records[1]["caught"])
+        self.assertFalse(r0.exists() or r1.exists())
+
+    def test_positive_contamination_still_raises_with_a_good_run_present(self):
+        good, dirty = self.make_run("trace-baseline.jsonl"), self.make_run("trace-plugin.jsonl")
+        with self.assertRaises(collect.ArmMismatch):
+            self.run_collect(self.aggregate([("e1-impl", [self.entry(good), self.entry(dirty)])]))
+        self.assertFalse(good.exists() or dirty.exists())
+
+
+class FormatGuardTest(CollectBase):
+    def _write(self, doc):
+        path = self.tmp / "aggregate-result.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return path
+
+    def _doc(self, root):
+        return {"schemaVersion": 1, "partial": False, "cases": [{"name": "e1-impl", "arms": {"with": [self.entry(root)]}}]}
+
+    def _assert_rejected(self, doc, root, needle):
+        before = root.stat().st_mode
+        with mock.patch("os.chmod") as chmod, mock.patch("shutil.rmtree") as rmtree:
+            with self.assertRaises(collect.AggregateFormatError) as cm:
+                self.run_collect(self._write(doc))
+        self.assertIn(needle, str(cm.exception))
+        chmod.assert_not_called()
+        rmtree.assert_not_called()
+        self.assertTrue(root.exists())
+        self.assertEqual(root.stat().st_mode, before)
+
+    def test_wrong_schema_version(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        doc["schemaVersion"] = 2
+        self._assert_rejected(doc, root, "schemaVersion")
+
+    def test_missing_partial(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        del doc["partial"]
+        self._assert_rejected(doc, root, "partial")
+
+    def test_missing_cases(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        del doc["cases"]
+        self._assert_rejected(doc, root, "cases")
+
+    def test_run_missing_graders(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        del doc["cases"][0]["arms"]["with"][0]["graders"]
+        self._assert_rejected(doc, root, "graders")
+
+    def test_renamed_trace_path(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        run = doc["cases"][0]["arms"]["with"][0]
+        run["trace_path"] = run.pop("tracePath")
+        self._assert_rejected(doc, root, "tracePath")
+
+    def test_null_values_are_accepted(self):
+        root = self.make_run("trace-baseline.jsonl")
+        doc = self._doc(root)
+        doc["cases"][0]["arms"]["with"][0].update(score=None, costUsd=None, graders=None)
+        self.assertEqual(len(self.run_collect(self._write(doc))), 1)
+
+
 class RunSuiteTest(unittest.TestCase):
     def test_run_suite_with_injected_runners(self):
         from datetime import datetime, timezone
@@ -281,7 +387,7 @@ class RunSuiteTest(unittest.TestCase):
             calls.append((cmd, kw))
             run_dir = Path(cmd[cmd.index("--output-dir") + 1])
             (run_dir / "aggregate-result.json").write_text(json.dumps(
-                {"partial": True, "claudeVersion": "9.9.9", "costUsd": 1.5, "startedAt": "2026-12-12T01:02:03Z",
+                {"schemaVersion": 1, "partial": True, "claudeVersion": "9.9.9", "costUsd": 1.5, "startedAt": "2026-12-12T01:02:03Z",
                  "cases": []}), encoding="utf-8")
 
         def fake_collect(aggregate, arm, repo, tdir, artifacts):
@@ -308,6 +414,29 @@ class RunSuiteTest(unittest.TestCase):
         self.assertEqual(meta, {
             "arm": "plugin", "model": "haiku", "judge_model": "sonnet", "runs": 3, "claude_version": "9.9.9",
             "openspec_version": "2.4.0", "started": "2026-12-12T01:02:03Z", "partial": True, "cost_usd": 1.5})
+
+
+class RunSuiteFormatTest(unittest.TestCase):
+    def test_unknown_format_fails_without_writing_results(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+
+        def fake_run(cmd, **kw):
+            run_dir = Path(cmd[cmd.index("--output-dir") + 1])
+            (run_dir / "aggregate-result.json").write_text(json.dumps({"schemaVersion": 1, "cases": []}), encoding="utf-8")
+
+        def never(*a, **k):
+            raise AssertionError("collect must not run")
+
+        args = runner.argparse.Namespace(arm="baseline", max_cost_usd=2.0, runs=1, model="haiku", judge_model="sonnet",
+                                         concurrency=1, case=None, smoke=False, jdk=None, tool_dir=str(tmp / "t"))
+        msgs = []
+        code = runner.run_suite(args, run=fake_run, out=msgs.append, collect_fn=never, out_dir=tmp / "out",
+                                build_plugin=lambda dest: "2.4.0",
+                                make_suite=lambda arm, o, repo, t, smoke=False: o / ("suite-" + arm))
+        self.assertEqual(code, 1)
+        self.assertIn("partial", msgs[0])
+        self.assertEqual(list((tmp / "out" / "runs").glob("*/runs.jsonl")), [])
 
 
 class RunCommandTest(unittest.TestCase):

@@ -7,6 +7,12 @@ fixture=$1 change=$2 current_path=$3 approve=$4 tool_dir=$5
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(dirname "$here")
 
+# The scaffold writes ~/.mavenrc below; never replace a real one (every later Maven build would pick it up).
+if [ -e "$HOME/.mavenrc" ] || [ -L "$HOME/.mavenrc" ]; then
+  echo "scaffold: $HOME/.mavenrc already exists; refusing to overwrite it (run the scaffold with a throwaway HOME)" >&2
+  exit 1
+fi
+
 cp -R "$here/fixtures/$fixture/." .
 rm -rf target
 

@@ -12,7 +12,9 @@ Two arms run the same seven cases (`e1-design`, `e1-impl`, `e2-impl-java`, `e2-i
 `e3-design`, `e3-impl`, `e4-design`):
 
 - `baseline` loads only OpenSpec's own skills, wrapped as a plugin named `openspec-skills`.
-- `plugin` loads `openspec-skills` plus this repository.
+- `plugin` loads `openspec-skills` plus a clean copy of this plugin. `run` and `preflight` stage the copy
+  fresh in `evaluation/out/openspec-powers/` with only `.claude-plugin/`, `hooks/`, `scripts/`, `skills/`,
+  `templates/`, `LICENSE` and `NOTICE.md`, so the agent cannot read `docs/`, `evaluation/` or the tests.
 
 Each arm is a separate single-arm suite, run with `claude plugin eval --ablation none`. Run the
 arms one after the other with `run`, then compare them with `report` against the spec 6.9 criteria:
@@ -72,14 +74,20 @@ A quick smoke for one arm, about $0.04 to $0.11 per arm with Haiku:
 python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
 ```
 
-The runner always passes `--no-publish`. It keeps each sandbox only long enough to copy artifacts
-and grade, then deletes it (only sandbox roots it has verified). Each run dir under
+The runner always passes `--no-publish`. It first checks that the result file has the expected format
+(`schemaVersion` 1, top-level `cases` and `partial`, and `tracePath`, `graders`, `score` and `costUsd` on every
+run) and stops, touching nothing, if it does not. It keeps each sandbox only long enough to copy artifacts
+and grade, then deletes it (only sandbox roots it has verified). A run whose trace or grading fails is
+recorded with an `error` and `caught` false, and the other runs are still collected. Only a trace whose
+`init` event shows the wrong plugin set, or a suite where no run's `init` event could be read, stops the
+collection. Each run dir under
 `evaluation/out/runs/` gets `runs.jsonl` (one record per run), `meta.json` and the copied artifacts.
 
 Inside runs the scaffold writes `$HOME/.mavenrc` in the run's temporary home. Maven then uses the tool
 directory's JDK, loads Mockito as a `-javaagent`, and points `java.io.tmpdir` at the run's `$TMPDIR`.
 The sandbox blocks macOS's default temp dir, so Mockito cannot self-attach otherwise. The fixtures
-are unchanged.
+are unchanged. The scaffold refuses to run, and exits 1, if `$HOME/.mavenrc` already exists, so it never
+replaces a real one; to reproduce a workspace by hand, use a throwaway `HOME`.
 
 `report` takes one run dir per arm and writes `summary.md`, `summary.ko.md` and `<arm>.runs.jsonl` to
 `--out`. It rejects two run dirs of the same arm. It writes nothing if an output would contain a home

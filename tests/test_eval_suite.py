@@ -68,10 +68,34 @@ class BuildSuiteTest(unittest.TestCase):
         self.assertEqual(len(names), 7)
         for name in names:
             self.assertEqual(_plugins(base / name), [out / "openspec-skills"])
-            self.assertEqual(_plugins(plug / name), [out / "openspec-skills", REPO])
+            self.assertEqual(_plugins(plug / name), [out / "openspec-skills", out / "openspec-powers"])
             self.assertTrue((base / name / "graders").is_dir() or name == "smoke-tools")
         smoke = build_suite("baseline", self.tmp / "s", REPO, self.tmp / "tools", smoke=True)
         self.assertEqual([p.name for p in smoke.iterdir()], ["smoke-tools"])
+
+    def test_plugin_arm_uses_a_clean_staged_copy(self):
+        out = self.tmp / "out"
+        (REPO / "scripts" / "osp" / "__pycache__").mkdir(exist_ok=True)
+        build_suite("plugin", out, REPO, self.tmp / "tools")
+        staged = out / "openspec-powers"
+        self.assertEqual(sorted(p.name for p in staged.iterdir()),
+                         [".claude-plugin", "LICENSE", "NOTICE.md", "hooks", "scripts", "skills", "templates"])
+        for gone in ("docs", "evaluation", "tests", ".git", ".github", ".superpowers"):
+            self.assertFalse((staged / gone).exists(), gone)
+        self.assertEqual([p for p in staged.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"], [])
+        self.assertTrue((staged / "skills" / "setup" / "SKILL.md").is_file())
+        self.assertTrue((staged / "hooks" / "hooks.json").is_file())
+        manifest = json.loads((staged / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "openspec-powers")
+        for case in (out / "suite-plugin").iterdir():
+            self.assertNotIn(REPO, _plugins(case))
+
+    def test_staging_is_rebuilt_fresh(self):
+        out = self.tmp / "out"
+        (out / "openspec-powers").mkdir(parents=True)
+        (out / "openspec-powers" / "stale.txt").write_text("x", encoding="utf-8")
+        build_suite("plugin", out, REPO, self.tmp / "tools")
+        self.assertFalse((out / "openspec-powers" / "stale.txt").exists())
 
     def test_scaffold_line(self):
         suite = build_suite("baseline", self.tmp / "out", REPO, self.tmp / "tools")
@@ -152,6 +176,19 @@ class ScaffoldTest(unittest.TestCase):
                               text=True, env=dict(os.environ, HOME=str(self.tmp)))
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("mockito-core", done.stderr)
+
+    def test_scaffold_refuses_an_existing_mavenrc(self):
+        ws = self.tmp / "ws-rc"
+        ws.mkdir()
+        home = self.tmp / "home-rc"
+        home.mkdir()
+        (home / ".mavenrc").write_text("export MINE=1\n", encoding="utf-8")
+        done = subprocess.run(["bash", str(self.suite / "e1-impl" / "scaffold.sh")], cwd=str(ws), capture_output=True,
+                              text=True, env=dict(os.environ, HOME=str(home)))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(".mavenrc", done.stderr)
+        self.assertEqual((home / ".mavenrc").read_text(encoding="utf-8"), "export MINE=1\n")
+        self.assertFalse((ws / ".git").exists())
 
     def test_scaffold_light_case_is_not_approved(self):
         ws = self._scaffold("e3-impl")

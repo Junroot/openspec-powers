@@ -77,6 +77,14 @@ class ToolchainTest(unittest.TestCase):
         self.assertGreaterEqual(len(poms), 4)  # two fixtures, plus a patched run each
         self.assertTrue(any("spring-boot-starter-cache" in p for p in poms))
 
+    def test_prepare_skips_stray_files_in_fixtures(self):
+        repo = self.root / "repo"
+        shutil.copytree(str(REPO / "evaluation" / "fixtures"), str(repo / "evaluation" / "fixtures"))
+        shutil.copytree(str(REPO / "evaluation" / "hidden-tests"), str(repo / "evaluation" / "hidden-tests"))
+        (repo / "evaluation" / "fixtures" / ".DS_Store").write_bytes(b"\0")
+        toolchain.prepare(self.root / "tool", _fake_jdk(self.root / "jdk"), repo, run=self.runner)
+        self.assertTrue(any(c[0][0] == "mvn" for c in self.calls))
+
     def test_prepare_rejects_tool_dir_in_home_and_non_21_jdk(self):
         jdk21 = _fake_jdk(self.root / "j21")
         with self.assertRaises(ValueError):

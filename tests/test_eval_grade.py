@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,7 +138,7 @@ class DateCheckTest(unittest.TestCase):
                "import java.util.Date;\nclass Due { Date d = new Date(); }\n"
                "var f = DateTimeFormatter.ofPattern(\"x\");\n")
         _write(self.ws / "src/main/kotlin/Due.kt",
-               "val z = DateTimeUtils.zoneOrUtc(id)\nval s = java.sql.Timestamp(0)\n"
+               "val z = DateTimeUtils.formatForZone(t, id)\nval s = java.sql.Timestamp(0)\n"
                "val c = Calendar.getInstance()\n")
         _write(self.ws / "src/main/java/DateTimeUtils.java", "DateTimeFormatter.ofPattern(\"ok\")\n")
         result = date_check(self.ws, self.fixture)
@@ -158,7 +159,7 @@ class DateCheckTest(unittest.TestCase):
         self.assertFalse(date_check_ok(result))
 
     def test_date_check_does_not_read_through_symlinks(self):
-        outside = _write(self.ws.parent / "outside.java", "java.util.Date d;\nDateTimeUtils.zoneOrUtc(x);\n")
+        outside = _write(self.ws.parent / "outside.java", "java.util.Date d;\nDateTimeUtils.formatForZone(t, x);\n")
         os.symlink(str(outside), str(self.ws / "src/main/java/Link.java"))
         os.symlink(str(self.ws.parent / "missing"), str(self.ws / "src/main/java/Dangling.java"))
         self.assertEqual(date_check(self.ws, self.fixture),
@@ -167,6 +168,66 @@ class DateCheckTest(unittest.TestCase):
     def test_edited_line_in_legacy_file_counts(self):
         _write(self.ws / "src/main/java/L.java", "class L {\n  Date d = new Date();\n}\n")
         self.assertEqual(date_check(self.ws, self.fixture)["old_api_added"], 1)
+
+
+class ReusesUtilTest(unittest.TestCase):
+    """reuses_util needs more formatForZone uses than the fixture has, not just an edited line."""
+
+    def _copy(self, name):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fixture = REPO / "evaluation" / "fixtures" / name
+        ws = Path(tmp.name) / "ws"
+        shutil.copytree(str(fixture), str(ws))
+        return fixture, ws
+
+    def _edit(self, ws, rel, old, new):
+        path = ws / rel
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    def test_unchanged_workspace_does_not_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+
+    def test_java_editing_only_the_existing_call_line_is_not_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, "src/main/java/com/example/catalog/order/OrderController.java",
+                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())));",
+                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())),\n                order.getDueDate().toString());")
+        result = date_check(ws, fixture)
+        self.assertFalse(result["reuses_util"])
+        self.assertFalse(date_check_ok(result))
+
+    def test_java_second_call_for_due_date_is_reuse(self):
+        fixture, ws = self._copy("catalog-java")
+        self._edit(ws, "src/main/java/com/example/catalog/order/OrderController.java",
+                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())));",
+                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())),\n"
+                   "                DateTimeUtils.formatForZone(order.getDueDate(), ZoneOffset.UTC));")
+        self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def test_kotlin_editing_only_the_existing_call_line_is_not_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, "src/main/kotlin/com/example/catalog/order/OrderResponse.kt",
+                   "DateTimeUtils.zoneOrUtc(order.customerZone)),",
+                   "DateTimeUtils.zoneOrUtc(order.customerZone)), dueDate = order.dueDate.toString(),")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
+
+    def test_kotlin_second_call_is_reuse(self):
+        fixture, ws = self._copy("catalog-kotlin")
+        self._edit(ws, "src/main/kotlin/com/example/catalog/order/OrderResponse.kt",
+                   "DateTimeUtils.zoneOrUtc(order.customerZone)),",
+                   "DateTimeUtils.zoneOrUtc(order.customerZone)),\n"
+                   "            dueDate = DateTimeUtils.formatForZone(order.dueDate, DateTimeUtils.zoneOrUtc(order.customerZone)),")
+        self.assertTrue(date_check(ws, fixture)["reuses_util"])
+
+    def test_util_file_itself_is_not_counted(self):
+        fixture, ws = self._copy("catalog-java")
+        util = ws / "src/main/java/com/example/catalog/common/time/DateTimeUtils.java"
+        util.write_text(util.read_text(encoding="utf-8") + "// DateTimeUtils.formatForZone(a, b)\n", encoding="utf-8")
+        self.assertFalse(date_check(ws, fixture)["reuses_util"])
 
 
 if __name__ == "__main__":

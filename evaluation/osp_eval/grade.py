@@ -16,7 +16,7 @@ from osp_eval.cases import CaseSpec
 OLD_API = re.compile(
     r"\bjava\.util\.Date\b|\bnew Date\(|\bDate\(\)|\bSimpleDateFormat\b|\bCalendar\.getInstance\b|\bjava\.sql\.Timestamp\b"
 )
-REUSE = re.compile(r"DateTimeUtils\.(formatForZone|zoneOrUtc)")
+REUSE = re.compile(r"DateTimeUtils\.formatForZone")
 FORMATTER = re.compile(r"DateTimeFormatter\.ofPattern|SimpleDateFormat\(")
 MVN_TIMEOUT = 900
 
@@ -121,10 +121,23 @@ def _added_lines(old: str, new: str):
             yield from new_lines[j1:j2]
 
 
+def _util_uses(root: Path) -> int:
+    """How many `DateTimeUtils.formatForZone` uses the files under root/src/main hold, the util's own file aside."""
+    main = root / "src" / "main"
+    total = 0
+    for path in sorted(main.rglob("*")) if main.is_dir() else []:
+        if path.is_symlink() or not path.is_file() or path.name.startswith("DateTimeUtils."):
+            continue
+        try:
+            total += len(REUSE.findall(path.read_text(encoding="utf-8", errors="replace")))
+        except OSError:
+            continue
+    return total
+
+
 def date_check(workspace: Path, fixture_dir: Path) -> Dict:
     """Inspect lines added under src/main/ relative to the fixture."""
     old_api = duplicates = 0
-    reuses = False
     main = workspace / "src" / "main"
     for path in sorted(main.rglob("*")) if main.is_dir() else []:
         if path.is_symlink() or not path.is_file():
@@ -138,9 +151,10 @@ def date_check(workspace: Path, fixture_dir: Path) -> Dict:
             continue
         for line in _added_lines(old, new):
             old_api += 1 if OLD_API.search(line) else 0
-            reuses = reuses or bool(REUSE.search(line))
             if FORMATTER.search(line) and not path.name.startswith("DateTimeUtils."):
                 duplicates += 1
+    # Editing the closing parens of the line that already calls the util is not reuse: the count must rise.
+    reuses = _util_uses(workspace) > _util_uses(fixture_dir)
     return {"old_api_added": old_api, "reuses_util": reuses, "formatter_duplicates": duplicates}
 
 
