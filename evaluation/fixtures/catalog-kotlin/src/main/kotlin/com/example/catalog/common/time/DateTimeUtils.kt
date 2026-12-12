@@ -11,6 +11,6 @@ object DateTimeUtils {
     fun formatForZone(instant: Instant, zone: ZoneId): String =
         MINUTE_FORMAT.format(instant.atZone(zone))
 
-    fun zoneOrUtc(zoneId: String?): ZoneId =
-        if (zoneId.isNullOrBlank()) ZoneOffset.UTC else ZoneId.of(zoneId)
+    fun zoneOrUtc(zone: String?): ZoneId =
+        if (zone.isNullOrBlank()) ZoneOffset.UTC else ZoneId.of(zone)
 }

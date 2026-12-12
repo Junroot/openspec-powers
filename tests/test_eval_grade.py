@@ -210,17 +210,17 @@ class ReusesUtilTest(unittest.TestCase):
 
     def test_kotlin_editing_only_the_existing_call_line_is_not_reuse(self):
         fixture, ws = self._copy("catalog-kotlin")
-        self._edit(ws, "src/main/kotlin/com/example/catalog/order/OrderResponse.kt",
-                   "DateTimeUtils.zoneOrUtc(order.customerZone)),",
-                   "DateTimeUtils.zoneOrUtc(order.customerZone)), dueDate = order.dueDate.toString(),")
+        self._edit(ws, "src/main/kotlin/com/example/catalog/shipping/ShippingNoticeResponse.kt",
+                   "DateTimeUtils.zoneOrUtc(notice.customerZone)),",
+                   "DateTimeUtils.zoneOrUtc(notice.customerZone)).trim(),")
         self.assertFalse(date_check(ws, fixture)["reuses_util"])
 
-    def test_kotlin_second_call_is_reuse(self):
+    def test_kotlin_call_added_in_the_order_response_is_reuse(self):
         fixture, ws = self._copy("catalog-kotlin")
         self._edit(ws, "src/main/kotlin/com/example/catalog/order/OrderResponse.kt",
-                   "DateTimeUtils.zoneOrUtc(order.customerZone)),",
-                   "DateTimeUtils.zoneOrUtc(order.customerZone)),\n"
-                   "            dueDate = DateTimeUtils.formatForZone(order.dueDate, DateTimeUtils.zoneOrUtc(order.customerZone)),")
+                   "createdAt = order.createdAt,",
+                   "createdAt = order.createdAt,\n"
+                   "            dueDate = DateTimeUtils.formatForZone(order.dueAt!!, DateTimeUtils.zoneOrUtc(order.customerZone)),")
         self.assertTrue(date_check(ws, fixture)["reuses_util"])
 
     def test_util_file_itself_is_not_counted(self):

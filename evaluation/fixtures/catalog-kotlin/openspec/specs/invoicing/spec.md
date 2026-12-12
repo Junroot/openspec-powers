@@ -1,17 +1,17 @@
 # invoicing Specification
 
 ## Purpose
-Expose the amount due for an order as an invoice that customers and support staff can read.
+Give customers an invoice for an order with the amount written for people to read.
 
 ## Requirements
 
-### Requirement: Read an invoice
-The system SHALL return an invoice through `GET /invoices/{orderId}` as `orderId` and `amount`, with the amount grouped in thousands, for example `56,700`.
+### Requirement: Show an invoice
+The system SHALL return an invoice through `GET /invoices/{orderId}` with the order id and the order amount in won written with thousands separators.
 
-#### Scenario: Invoice exists
-- **WHEN** a client requests `GET /invoices/{orderId}` for an order of 56700 won
-- **THEN** the response contains `amount` equal to "56,700"
+#### Scenario: Order has a large amount
+- **WHEN** a client requests the invoice of an order worth 1234000 won
+- **THEN** the response contains `orderId` and `amount` equal to `1,234,000`
 
 #### Scenario: Order is missing
-- **WHEN** a client requests `GET /invoices/{orderId}` for an unknown order
+- **WHEN** a client requests the invoice of an unknown order
 - **THEN** the response is 404

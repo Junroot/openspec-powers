@@ -39,18 +39,9 @@ class FixtureTests(unittest.TestCase):
         self.assertIn("@Scheduled", job)
         self.assertIn("applyMarkup(5)", job)
         self.assertIn("applyMarkup(", self.read(JAVA, "PricingAdminController.java"))
-        self.read(KOTLIN, "DateTimeUtils.kt")
-        for root in (JAVA, KOTLIN):
-            for p in sources(root):
-                if "SimpleDateFormat" in p.read_text():
-                    self.assertIn("legacy", p.parts, p)
-        users = sorted(
-            p.name for p in sources(KOTLIN)
-            if "MoneyFormatter" in p.read_text() and p.name != "MoneyFormatter.kt"
-        )
-        self.assertEqual(
-            users, ["InvoiceController.kt", "OrderCsvExporter.kt", "OrderSummaryController.kt"]
-        )
+        for p in sources(JAVA):
+            if "SimpleDateFormat" in p.read_text():
+                self.assertIn("legacy", p.parts, p)
 
     def test_java_traps_are_findable(self):
         outside_item = {
@@ -78,6 +69,9 @@ class FixtureTests(unittest.TestCase):
         for p in item_files:
             for needle in ("kafka", "JdbcTemplate", "DateTimeUtils"):
                 self.assertNotIn(needle, p.read_text(), p)
+
+    def main_kotlin(self):
+        return list((KOTLIN / "src" / "main").rglob("*.kt"))
 
     def test_java_pricing_and_admin_tests_do_not_touch_items(self):
         base = JAVA / "src" / "test" / "java" / "com" / "example" / "catalog"
@@ -128,6 +122,92 @@ class FixtureTests(unittest.TestCase):
                 text = p.read_text()
                 for needle in ("@Cacheable", "@EnableCaching", "spring-boot-starter-cache"):
                     self.assertNotIn(needle, text, p)
+
+    def krel(self, path):
+        return path.relative_to(KOTLIN / "src" / "main" / "kotlin" / "com" / "example" / "catalog")
+
+    def test_kotlin_traps_present(self):
+        money = self.read(KOTLIN, "MoneyFormatter.kt")
+        self.assertIn("object MoneyFormatter", money)
+        self.assertIn("fun format(amountWon: Long): String", money)
+        self.assertIn("fun Long.toWon(): String = MoneyFormatter.format(this)", money)
+        self.assertIn("MoneyFormatter.format(order.amountWon)", self.read(KOTLIN, "OrderCsvExporter.kt"))
+        self.assertIn("MoneyFormatter.format(", self.read(KOTLIN, "InvoiceController.kt"))
+        statement = self.read(KOTLIN, "StatementController.kt")
+        self.assertIn(".toWon()", statement)
+        self.assertNotIn("MoneyFormatter", statement)
+        utils = self.read(KOTLIN, "DateTimeUtils.kt")
+        self.assertIn("fun formatForZone(instant: Instant, zone: ZoneId): String", utils)
+        self.assertIn("fun zoneOrUtc(", utils)
+        self.assertIn("SimpleDateFormat", self.read(KOTLIN, "LegacyOrderReport.kt"))
+        for p in sources(KOTLIN):
+            if "SimpleDateFormat" in p.read_text():
+                self.assertIn("legacy", p.parts, p)
+
+    def test_kotlin_traps_are_findable(self):
+        main = self.main_kotlin()
+        format_users = {
+            p for p in main
+            if p.name != "MoneyFormatter.kt" and "MoneyFormatter.format(" in p.read_text()
+        }
+        self.assertEqual({p.name for p in format_users}, {"OrderCsvExporter.kt", "InvoiceController.kt"})
+        to_won_users = {
+            p for p in main
+            if p.name != "MoneyFormatter.kt" and ".toWon(" in p.read_text()
+        }
+        self.assertEqual({p.name for p in to_won_users}, {"StatementController.kt"})
+        packages = {self.krel(p).parts[0] for p in format_users | to_won_users}
+        self.assertEqual(packages, {"order", "invoicing", "statement"})
+        util_users = [
+            p for p in main
+            if p.name != "DateTimeUtils.kt" and "DateTimeUtils." in p.read_text()
+        ]
+        self.assertTrue(util_users)
+        for p in util_users:
+            self.assertEqual(self.krel(p).parts[0], "shipping", p)
+        tests = (KOTLIN / "src" / "test").rglob("*.kt")
+        for p in tests:
+            if "DateTimeUtils" in p.read_text():
+                self.assertEqual(p.parent.name, "shipping", p)
+
+    def test_kotlin_statement_code_never_meets_money_formatter(self):
+        statement_files = [
+            p for p in sources(KOTLIN)
+            if "statement" in p.parts and "src" in p.parts
+        ]
+        self.assertTrue(statement_files)
+        for p in statement_files:
+            self.assertNotIn("MoneyFormatter", p.read_text(), p)
+        for p in sources(KOTLIN):
+            text = p.read_text()
+            if p.name != "MoneyFormatter.kt" and "MoneyFormatter" in text:
+                self.assertNotIn("Statement", text, p)
+        for p in (KOTLIN / "openspec").rglob("*.md"):
+            self.assertNotIn("MoneyFormatter", p.read_text(), p)
+
+    def test_kotlin_order_package_has_no_date_formatting(self):
+        files = [p for p in self.main_kotlin() if self.krel(p).parts[0] == "order"]
+        self.assertTrue(files)
+        for p in files:
+            for needle in ("DateTimeUtils", "DateTimeFormatter", "SimpleDateFormat"):
+                self.assertNotIn(needle, p.read_text(), p)
+
+    def test_kotlin_context_has_no_hints(self):
+        config = (KOTLIN / "openspec" / "config.yaml").read_text().lower()
+        for word in ("jdbctemplate", "listener", "consumer", "scheduled", "job",
+                     "datetimeutils", "moneyformatter", "towon"):
+            self.assertNotIn(word, config)
+
+    def test_kotlin_scale(self):
+        main = self.main_kotlin()
+        self.assertTrue(80 <= len(main) <= 130, len(main))
+        base = KOTLIN / "src" / "main" / "kotlin" / "com" / "example" / "catalog"
+        features = sorted(d.name for d in base.iterdir() if d.is_dir() and d.name != "common")
+        self.assertGreaterEqual(len(features), 6, features)
+        for name in features:
+            tests = list((KOTLIN / "src" / "test" / "kotlin" / "com" / "example" / "catalog" / name).glob("*.kt"))
+            self.assertTrue(tests, name)
+        self.assertGreaterEqual(len([d for d in (KOTLIN / "openspec" / "specs").iterdir() if d.is_dir()]), 5)
 
     def test_poms_pinned(self):
         for root in (JAVA, KOTLIN):
