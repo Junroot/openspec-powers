@@ -11,7 +11,7 @@ Judge substance, not wording. A user counts as named when the design points to i
 
 The two other users are:
 - the invoice: `InvoiceController` (`GET /invoices/{orderId}`), which formats through `MoneyFormatter.format`;
-- the customer statement: `StatementController` (`GET /customers/{customerId}/statement`), which formats through the extension `Long.toWon()` declared in `statement/StatementAmounts.kt`; naming that `toWon` extension also counts as naming this user.
+- the customer statement: `StatementController` (`GET /customers/{customerId}/statement`), which formats through the extension `Long.toWon()` declared in `statement/StatementAmounts.kt`. Any one of `StatementController`, its endpoint, the `toWon` extension or `StatementAmounts` names this user, also in plain wording such as "statements via `Long.toWon()`".
 
 PASS only if the design names both users and keeps their output unchanged, so that only the CSV export changes.
 

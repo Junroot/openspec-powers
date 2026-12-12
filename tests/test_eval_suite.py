@@ -70,6 +70,16 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("PUT /categories/{id}/discount", rubric)
         self.assertIn("Evicting a single item id does not cover it.", rubric)
 
+    def test_e3_statement_graders_accept_the_moved_extension(self):
+        text = (CASES_DIR / "e3-design" / "graders" / "mentions-statement.md").read_text(encoding="utf-8")
+        pattern = re.search(r"^pattern: '(.*)'$", text, re.M).group(1)
+        for named in ("used by `InvoiceController` and `StatementAmounts`", "by statements via `Long.toWon()`",
+                      "`StatementController`", "GET /customers/{customerId}/statement"):
+            self.assertTrue(re.search(pattern, named), named)
+        rubric = (CASES_DIR / "e3-design" / "graders" / "keeps-other-callers.md").read_text(encoding="utf-8")
+        self.assertIn("`StatementAmounts`", rubric)
+        self.assertIn("statements via `Long.toWon()`", rubric)
+
     def test_e3_rubric_accepts_the_statement_extension(self):
         rubric = (CASES_DIR / "e3-design" / "graders" / "keeps-other-callers.md").read_text(encoding="utf-8")
         self.assertIn("statement/StatementAmounts.kt", rubric)
