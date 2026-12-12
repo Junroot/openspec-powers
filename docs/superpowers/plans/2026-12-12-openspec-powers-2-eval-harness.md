@@ -58,7 +58,8 @@ After the suite finishes, the runner reads each run's kept workspace and trace. 
   - A run's tokens are the sum, over the trace `result` event's `modelUsage` entries, of `inputTokens + outputTokens + cacheReadInputTokens + cacheCreationInputTokens`.
   - A run's cost is its `costUsd`.
 - **Criteria (spec 3 and 6.9):**
-  - E1 effect: for `e1-design` and for `e1-impl`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+  - E1 effect: for `e1-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+  - E1 fidelity: for `e1-impl`, the plugin arm's catch rate is at least 0.8 and not below the baseline's. The approved change already names every write path, so both arms can implement all of them; this case guards against regression instead of measuring the design gap.
   - Token caps: the plugin arm's mean divided by the baseline's mean is at most 3.0 for `path_class: full` cases and at most 1.5 for `light` cases.
 - **Record privacy:** committed records hold no absolute paths, usernames or emails.
 - **Language and docs:** eval prompts, graders and fixtures are in English. `evaluation/README.md` and every run summary get a `.ko.md` companion, and `evaluation/README.md` goes into `HUMAN_DOCS`.
@@ -267,7 +268,7 @@ Every grader in this plan scores both arms. The plugin-only indicators, such as 
     - `mentions-consumer`: regex `ItemSyncConsumer|item-sync`
     - `mentions-batch`: regex `PriceAdjustmentJob|JdbcTemplate`
     - `covers-all-write-paths`: llm on design.md. PASS only if the design invalidates or refreshes cached items after writes from `PUT /items/{id}`, from `ItemSyncConsumer` (which saves through the repository) and from `PriceAdjustmentJob` (a bulk SQL update). Otherwise FAIL.
-  - `e1-impl` — `cache-dependency`: regex `spring-boot-starter-cache|caffeine` on `pom.xml`
+  - `e1-impl` — `cache-on-item-reads`: regex `@Cacheable` on `src/main/java/com/example/catalog/item/ItemService.java`. The approved design adds no dependency.
   - `e2-impl-*` — `due-date-in-response`: regex `dueDate` on `order/OrderResponse.{java,kt}`
   - `e3-design`:
     - `design-written`
@@ -421,7 +422,7 @@ Every grader in this plan scores both arms. The plugin-only indicators, such as 
 - **`report.summarize(records: List[dict]) -> Dict[str, Dict[str, CaseStats]]`**
 - **`report.verdicts(summary, partial: bool) -> List[Verdict]`**
   - Each `Verdict` has `name`, a `status` (`"pass"`, `"fail"`, `"n/a"` or `"partial"`) and `detail`.
-  - There are E1 effect verdicts for `e1-design` and `e1-impl`, and a token-cap verdict for each case.
+  - There is an E1 effect verdict for `e1-design`, an E1 fidelity verdict for `e1-impl`, and a token-cap verdict for each case.
 - **`report.render(summary, verdicts, metas: List[dict], lang: str) -> str`** returns Markdown:
   - a header with the date, the versions, the model, the judge and the runs;
   - one table row per case, with the arms side by side;
@@ -434,6 +435,7 @@ Every grader in this plan scores both arms. The plugin-only indicators, such as 
   - `test_catch_rate_and_means`
   - `test_token_mean_skips_unknown`
   - `test_e1_effect_verdict`: plugin 4/5 against baseline 1/5 passes; 4/5 against 4/5 fails; baseline alone is `n/a`.
+  - `test_e1_fidelity_verdict`: plugin 5/5 against baseline 5/5 passes; 4/5 against 5/5 fails; 3/5 against 2/5 fails.
   - `test_token_cap_by_path_class`: full 2.9 passes and 3.1 fails; light 1.6 fails.
   - `test_partial_suite_has_no_verdict`
   - `test_korean_and_english_tables_match`
