@@ -1,7 +1,7 @@
 # customer-directory Specification
 
 ## Purpose
-Keep the customers who place orders, with the time zone used to show them dates.
+Keep customer contact details and their preferred time zone.
 
 ## Requirements
 

@@ -79,6 +79,14 @@ class FixtureTests(unittest.TestCase):
             for needle in ("kafka", "JdbcTemplate", "DateTimeUtils"):
                 self.assertNotIn(needle, p.read_text(), p)
 
+    def test_java_pricing_and_admin_tests_do_not_touch_items(self):
+        base = JAVA / "src" / "test" / "java" / "com" / "example" / "catalog"
+        files = [p for pkg in ("pricing", "admin") for p in (base / pkg).glob("*.java")]
+        self.assertTrue(files)
+        for p in files:
+            for needle in ("ItemRepository", "ItemService", "com.example.catalog.item"):
+                self.assertNotIn(needle, p.read_text(), p)
+
     def test_no_hints_in_context_or_item_spec(self):
         config = (JAVA / "openspec" / "config.yaml").read_text().lower()
         for word in ("jdbctemplate", "listener", "consumer", "scheduled", "job",

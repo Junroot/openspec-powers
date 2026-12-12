@@ -5,13 +5,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.catalog.item.Item;
-import com.example.catalog.item.ItemRepository;
-import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -25,16 +23,21 @@ class PricingTest {
     BulkRepricer bulkRepricer;
 
     @Autowired
-    ItemRepository itemRepository;
+    JdbcTemplate jdbcTemplate;
 
     @Test
     void markupRaisesPricesAndRoundsDown() {
-        itemRepository.save(new Item(301L, "Bolt", 999, Instant.parse("2026-01-01T00:00:00Z")));
+        jdbcTemplate.update("DELETE FROM catalog_items WHERE id = ?", 301L);
+        jdbcTemplate.update(
+                "INSERT INTO catalog_items (id, name, price_cents, updated_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                301L, "Bolt", 999L);
 
         int updated = bulkRepricer.applyMarkup(5);
 
         assertThat(updated).isGreaterThanOrEqualTo(1);
-        assertThat(itemRepository.findById(301L).orElseThrow().getPriceCents()).isEqualTo(1048);
+        Long price = jdbcTemplate.queryForObject(
+                "SELECT price_cents FROM catalog_items WHERE id = ?", Long.class, 301L);
+        assertThat(price).isEqualTo(1048);
     }
 
     @Test
