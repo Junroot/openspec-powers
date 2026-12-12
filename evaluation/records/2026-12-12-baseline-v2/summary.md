@@ -1,5 +1,7 @@
 English | [한국어](summary.ko.md)
 
+> This record measured the eval-cases-v2 traps, changed by Plan 2c on 2026-12-13. It is not the baseline Plan 3 compares against. The current baseline is [2026-12-12-baseline-v3](../2026-12-12-baseline-v3/summary.md).
+
 # Eval summary
 
 - Date: 2026-12-12

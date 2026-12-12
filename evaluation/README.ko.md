@@ -92,7 +92,7 @@ attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`
 기록된 기준선을 새 plugin 실행과 비교하려면 기록 디렉터리와 plugin run 디렉터리를 넘깁니다.
 
 ```
-python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v2 evaluation/out/runs/<plugin-run> --out evaluation/out/report
+python3 evaluation/run.py report evaluation/records/2026-12-12-baseline-v3 evaluation/out/runs/<plugin-run> --out evaluation/out/report
 ```
 
 `report`는 arm마다 run 디렉터리 또는 기록 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`,
@@ -131,7 +131,9 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
 
-계획 3이 비교하는 기준선은 `evaluation/records/2026-12-12-baseline-v2`입니다. 기록의 날짜는 실행을 시작한 UTC
-날짜이고, `-v2`는 eval-cases-v2 픽스처를 뜻합니다(첫 기록 `2026-12-12-baseline`은 이전 픽스처를 쟀습니다).
+계획 3이 비교하는 기준선은 `evaluation/records/2026-12-12-baseline-v3`입니다. 기록의 날짜는 실행을 시작한 UTC
+날짜입니다. `-v2`는 eval-cases-v2 픽스처를, `-v3`는 계획 2c 함정을 뜻합니다(첫 기록 `2026-12-12-baseline`은
+가장 이전 픽스처를 쟀습니다). v3의 `e3-design` 결과는 명세서 채점을 교정하기 전에 채점되었습니다. 교정한 비율은
+정답지에 있고, 두 arm을 `e3-design`에서 비교하기 전에는 다시 기록해야 합니다.
 픽스처, 승인된 change, 숨은 테스트, 케이스, 채점 중 무엇이든 바뀌면 두 arm을 비교하기 전에 기준선을 다시
 기록해야 합니다. `report`는 그런 변경을 감지하지 못하기 때문입니다.

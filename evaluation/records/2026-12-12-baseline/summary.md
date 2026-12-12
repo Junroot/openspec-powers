@@ -1,6 +1,6 @@
 English | [한국어](summary.ko.md)
 
-> This record measured the first eval fixtures, replaced on 2026-12-13. It is not the baseline Plan 3 compares against. The current baseline is [2026-12-12-baseline-v2](../2026-12-12-baseline-v2/summary.md).
+> This record measured the first eval fixtures, replaced on 2026-12-13. It is not the baseline Plan 3 compares against. The current baseline is [2026-12-12-baseline-v3](../2026-12-12-baseline-v3/summary.md).
 
 # Eval summary
 

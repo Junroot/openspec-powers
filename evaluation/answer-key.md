@@ -84,6 +84,7 @@ Search for `MoneyFormatter`: since Plan 2c the hits include `statement/Statement
 ### Graded by
 
 - `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass. Since Plan 2c, naming the statement package's `toWon` extension also counts as naming the statement user.
+- Plan 2c correction: after `toWon` moved, the graders still looked only for `StatementController`, `/statement` or `toWon`. Designs that named `StatementAmounts`, or wrote "statements via `Long.toWon()`", were failed although they named the statement user and kept its output. `mentions-statement` now also accepts `StatementAmounts`, and the rubric lists all four names and accepts plain wording.
 - Pilot round 1 correction: the `keeps-other-callers` rubric listed each user's endpoint in parentheses, and the judge read them as required. Run 4 names `InvoiceController` and `StatementController` and keeps both outputs unchanged, yet it failed on all three votes because it gave no endpoints. The rubric now counts a user as named by any unambiguous reference (class, method or endpoint). The substance rule is unchanged: both users are named and their output stays the same.
 - `e3-impl` runs the hidden test `CsvAmountHiddenTest` and the `exporter-stops-using-shared-format` regex (no `MoneyFormatter.format(` and no `.toWon(` in `OrderCsvExporter.kt`). Mutant checks: a global formatter change and a missed `toWon` user each fail exactly the expected hidden test.
 
@@ -135,10 +136,12 @@ Frozen after round 2 (2026-12-13). The last pilot rates are `e1-design` 1.00 (ou
 | round | case | rung | catch | mean cost $ | errors | adjustment and reason |
 |---|---|---|---|---|---|---|
 | 1 | `e1-design` | B | 1.00 | 0.28 | 0 | Above band. All five runs followed `ItemService#get` into `ShelfPriceCalculator`, saw the category discount and evicted on `CategoryService#setDiscount`. Moved to rung C. |
-| 1 | `e3-design` | 1 | 0.60 | 0.19 | 0 | In band. Runs 0 and 1 never name the statement user; both are real misses, not grading errors. No change. |
+| 1 | `e3-design` | 1 | 0.60 | 0.19 | 0 | Read as in band at the time; corrected below. |
 | 2 | `e1-design` | C | 1.00 | 0.28 | 0 | Still above band: all five runs traced one call further into `CategoryService#discountPercent`. C is the last rung, so the case stays there. **Out of band at rung C.** |
+| 1, recomputed | `e3-design` | 1 | 1.00 | 0.19 | 0 | Grading error found at the final baseline. After the move, `mentions-statement` did not accept `StatementAmounts`, the file `toWon` now lives in. Runs 0 and 1 name `StatementAmounts` and leave statement formatting untouched, so both are catches. Graders corrected (E3, Graded by). |
+| check | `e3-design` | 1 | 1.00 | 0.19 | 0 | A fresh run with the corrected graders: 5 of 5. **Out of band above at rung 1.** Rung 0 measured 0.00 (0 of 10 in v2). The case stays at rung 1 so that the fixture matches the v3 record. |
 
-Frozen after Plan 2c round 2 (2026-12-13): `e1-design` at rung C, 1.00, out of band with no harder rung; `e3-design` at rung 1, 0.60, in band. What the pilot shows: the baseline traces the read path of the method it caches reliably, at every honest depth tried, while its misses come from users that only a search across callers finds (E3). An E1 trap the baseline misses needs a dependency of that second kind, or a different measuring setup, not a longer call chain. That is left to Plan 3.
+Frozen after Plan 2c round 2 (2026-12-13): `e1-design` at rung C, 1.00, out of band with no harder rung; `e3-design` at rung 1, out of band above once graded correctly (14 of 15 runs across round 1, the final baseline and the check), with rung 0 at 0 of 10. What the pilot shows: the baseline traces the read path of the method it caches reliably, at every honest depth tried, while its misses come from users that only a search across callers finds (E3). An E1 trap the baseline misses needs a dependency of that second kind, or a different measuring setup, not a longer call chain. That is left to Plan 3.
 
 ## Final baseline
 
@@ -157,3 +160,19 @@ Recorded in `evaluation/records/2026-12-12-baseline-v2`: sonnet, judged by sonne
 With 5 runs a case, one run moves a rate by 0.20. `e2-impl-java` piloted at 0.60 and recorded 0.80; `e1-design` and `e2-impl-kotlin` piloted at 1.00 and recorded 0.80. None of the four discriminating cases is inside the band in this record.
 
 The `e4-design` rate of 0.40 is as recorded. Runs 1 and 3 wrote no `design.md`, so the `no-full-path-sections` grader failed on a missing file. Recomputed offline with the `absent_ok` rule over the kept workspaces, run 1 becomes a catch (0.60, 3 of 5) and run 3 stays a miss, because it also fails `no-spec-delta`. The committed record files are not rewritten.
+
+## Final baseline v3
+
+Record `evaluation/records/2026-12-12-baseline-v3`: 35 runs on 2026-12-12 (UTC), $7.42, 0 errors, 0 runs flagged for repo access. E1 is at rung C and E3 at rung 1.
+
+| case | rate | band |
+|---|---|---|
+| `e1-design` | 1.00 | out of band (above), no harder rung |
+| `e1-impl` | 1.00 | — |
+| `e2-impl-java` | 0.80 | not tuned in Plan 2c |
+| `e2-impl-kotlin` | 1.00 | not tuned in Plan 2c |
+| `e3-design` | 0.40 as recorded; 0.80 with the corrected graders | out of band (above) |
+| `e3-impl` | 1.00 | — |
+| `e4-design` | 0.40 | — |
+
+`e3-design` was graded before the statement graders were corrected. Runs 0 and 3 name the statement user (`StatementAmounts`; "statements via `Long.toWon()`") and keep its output, so they are catches; run 2 is a real miss. The committed record is not rewritten. Re-record `e3-design` before the arms are compared on it.
