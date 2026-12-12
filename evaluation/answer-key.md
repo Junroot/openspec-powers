@@ -124,3 +124,19 @@ Nothing to find: the prompt names the log line.
 | 2 | `e3-design` | 0.00 | 0.19 | 0 | Still below band with the corrected rubric. No run named `StatementController` or `toWon` (0 of 10 across both rounds). **Out of band: the second adjustment round was skipped by the user's decision.** |
 
 Frozen after round 2 (2026-12-13). The last pilot rates are `e1-design` 1.00 (out of band), `e2-impl-java` 0.60 (in band), `e2-impl-kotlin` 1.00 (out of band, round 1 recomputed) and `e3-design` 0.00 (out of band). With a baseline at 1.00, the E1 effect criterion (plugin at least 0.8 and above the baseline on `e1-design`) cannot be met, so E1 needs a new trap design before Plan 3 compares the arms. No run in the smoke or the two pilot rounds (31 runs) flagged repo access.
+
+## Final baseline
+
+Recorded in `evaluation/records/2026-12-12-baseline-v2`: sonnet, judged by sonnet, 5 runs a case, Claude Code 2.1.346. The 35 runs cost $7.14, with no errors and no flagged repo access.
+
+| case | catch | target band 0.2–0.6 |
+|---|---|---|
+| `e1-design` | 0.80 | above |
+| `e1-impl` | 1.00 | does not apply (impl case) |
+| `e2-impl-java` | 0.80 | above |
+| `e2-impl-kotlin` | 0.80 | above |
+| `e3-design` | 0.00 | below |
+| `e3-impl` | 1.00 | does not apply (impl case) |
+| `e4-design` | 0.40 | does not apply (boundary case) |
+
+With 5 runs a case, one run moves a rate by 0.20. `e2-impl-java` piloted at 0.60 and recorded 0.80; `e1-design` and `e2-impl-kotlin` piloted at 1.00 and recorded 0.80. None of the four discriminating cases is inside the band in this record.

@@ -1,0 +1,11 @@
+{
+  "arm": "baseline",
+  "model": "sonnet",
+  "judge_model": "sonnet",
+  "runs": 5,
+  "claude_version": "2.1.346",
+  "openspec_version": "2.4.0",
+  "started": "2026-12-12T17:37:54.062Z",
+  "partial": false,
+  "cost_usd": 7.140097900000001
+}
