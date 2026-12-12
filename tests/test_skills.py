@@ -120,3 +120,25 @@ class ChangeSkillTest(unittest.TestCase):
     def test_change_skill_leaves_the_gate_to_3b(self):
         for name in CHANGE_FILES:
             self.assertNotIn("set-current", self.read(name), name)
+
+
+class ChangeSkillFixTest(unittest.TestCase):
+    def read(self, name):
+        return (CHANGE / name).read_text(encoding="utf-8")
+
+    def test_light_path_marks_a_change_without_specs(self):
+        light = self.read("light-path.md")
+        self.assertIn("skip_specs: true", light)
+        self.assertIn(".openspec.yaml", light)
+        self.assertIn("openspec validate", light)
+
+    def test_change_skill_holds_no_worked_example(self):
+        for name in CHANGE_FILES:
+            text = self.read(name)
+            self.assertNotIn("Example:", text, name)
+            self.assertNotIn("GET /", text, name)
+            self.assertNotIn("leaving shared code alone", text, name)
+
+    def test_change_skill_yields_to_a_named_openspec_skill(self):
+        description = frontmatter(self.read("SKILL.md"))["description"]
+        self.assertIn("unless the user names", description)

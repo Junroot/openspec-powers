@@ -1,6 +1,6 @@
 ---
 name: change
-description: Use when the user asks to propose, plan or make a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ..." or "Use OpenSpec to make this change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change or the general openspec skill whenever a new change is being created.
+description: Use when the user asks to propose, plan or make a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ..." or "Use OpenSpec to make this change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change or the general openspec skill whenever a new change is being created, unless the user names one of those skills.
 ---
 
 # openspec-powers: change

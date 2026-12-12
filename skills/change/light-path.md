@@ -18,13 +18,6 @@ Write one or two lines: what is wrong, where, and why the fix is right. They ope
 5. For every caller you found, directly or through wrappers, note the entry point it serves (the
    endpoint, listener, job or tool) and whether your fix changes what it produces.
 
-Example: the fix is in `format()`. Its callers are `A`, `B` and the wrapper `asText()`, which only
-calls `format()`. Searching `asText(` finds caller `C`, behind `GET /widgets/{id}`. `C` wraps
-nothing, so the loop ends. All of `A`, `B` and `C` go in the list.
-
-Fixing only the place that is wrong, and leaving shared code alone, is often what keeps the other
-callers' output the same.
-
 ## 3. Decide whether to move to the full path
 
 Move to the full path when any of these holds:
@@ -70,4 +63,7 @@ Read the specs that cover this behavior (`openspec list --specs`, then the match
 - an existing requirement or scenario no longer holds after the fix; or
 - the fix creates behavior that users or other systems will rely on.
 
-Otherwise create no `specs/` folder. Then report as `SKILL.md` says.
+Otherwise create no `specs/` folder, and add the line `skip_specs: true` to
+`<change dir>/.openspec.yaml`: it tells OpenSpec the change has no spec-level behavior change, so a
+change without deltas still validates. Run `openspec validate <name>` and fix what it reports. Then
+report as `SKILL.md` says.
