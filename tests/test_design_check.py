@@ -6,6 +6,7 @@ from osp.design_check import check_design, decision_ids, review_focus_ids
 from osp.md import parse_table, sections
 
 VALID = (Path(__file__).parent / "fixtures" / "design" / "valid.md").read_text(encoding="utf-8")
+TEMPLATE = (Path(__file__).resolve().parents[1] / "schemas" / "openspec-powers" / "templates" / "design.md").read_text(encoding="utf-8")
 
 
 class DesignCheckTest(unittest.TestCase):
@@ -70,6 +71,21 @@ class DesignCheckTest(unittest.TestCase):
         start = VALID.index("- RF1:")
         text = VALID[:start] + "None: checked empty, duplicate, and concurrent writes; specs cover them.\n"
         self.assertEqual(self.check(text), [])
+
+    def test_unfilled_template_is_rejected(self):
+        text = TEMPLATE.replace("### D1: <!-- decision title -->", "### D1: Cache reads")
+        codes = self.codes(text)
+        for code in ("impact-map-empty", "impact-map-how-found", "reuse-map-empty", "review-focus-format"):
+            self.assertIn(code, codes)
+
+    def test_empty_none_lines_are_rejected(self):
+        text = VALID.replace(
+            "None found: searched for existing cache helpers (grep -rn \"@Cacheable\\|RedisTemplate\" src/main).",
+            "None found:",
+        )
+        self.assertIn("reuse-map-empty", self.codes(text))
+        start = VALID.index("- RF1:")
+        self.assertIn("review-focus-format", self.codes(VALID[:start] + "None:\n"))
 
     def test_ids_helpers(self):
         self.assertEqual(decision_ids(VALID), ["D1", "D2"])

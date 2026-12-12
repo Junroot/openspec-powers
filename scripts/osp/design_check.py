@@ -13,16 +13,24 @@ REUSE_COLUMNS = ["existing code", "how it is reused"]
 MAX_REVIEW_FOCUS = 5
 
 _DECISION = re.compile(r"^###\s+D(\d+):\s*\S")
-_RF_LINE = re.compile(r"^[-*]\s+RF(\d+):\s*\S")
+_RF_LINE = re.compile(r"^[-*]\s+RF(\d+):(.*)$")
+_WORD = re.compile(r"\w")
 _EMPTY_CELL = {"—", "-", "–", ""}
 _ID = re.compile(r"^D\d+$")
 
 
-def _starts_with(body: str, prefix: str) -> bool:
+def _has_line(body: str, prefix: str) -> bool:
+    """True when some line starts with `prefix` and has words after it."""
     for line in body.split("\n"):
-        if line.strip().lstrip("*_").startswith(prefix):
+        text = line.strip().lstrip("*_")
+        if text.startswith(prefix) and _WORD.search(text[len(prefix):]):
             return True
     return False
+
+
+def _filled_rows(rows: List[List[str]]) -> List[List[str]]:
+    """Rows whose first cell has text; placeholder rows left empty by the template are not rows."""
+    return [row for row in rows if row and row[0].strip()]
 
 
 def _decision_numbers(text: str) -> List[int]:
@@ -30,9 +38,13 @@ def _decision_numbers(text: str) -> List[int]:
     return [int(m.group(1)) for m in (_DECISION.match(l.strip()) for l in body.split("\n")) if m]
 
 
-def _rf_numbers(text: str) -> List[int]:
+def _rf_entries(text: str) -> List[tuple]:
     body = sections(strip_comments(text), 2).get("Review Focus", "")
-    return [int(m.group(1)) for m in (_RF_LINE.match(l.strip()) for l in body.split("\n")) if m]
+    return [(int(m.group(1)), m.group(2)) for m in (_RF_LINE.match(l.strip()) for l in body.split("\n")) if m]
+
+
+def _rf_numbers(text: str) -> List[int]:
+    return [n for n, _ in _rf_entries(text)]
 
 
 def decision_ids(text: str) -> List[str]:
@@ -75,8 +87,8 @@ def check_design(design_path: Path) -> List[Problem]:
     if "Reuse Map" in secs:
         body = secs["Reuse Map"]
         header, rows = parse_table(body)
-        has_table = [h.lower() for h in header] == REUSE_COLUMNS and len(rows) > 0
-        if not has_table and not _starts_with(body, "None found:"):
+        has_table = [h.lower() for h in header] == REUSE_COLUMNS and len(_filled_rows(rows)) > 0
+        if not has_table and not _has_line(body, "None found:"):
             problems.append(Problem(
                 "reuse-map-empty",
                 "'## Reuse Map' needs a '| Existing code | How it is reused |' table with rows, "
@@ -92,6 +104,7 @@ def check_design(design_path: Path) -> List[Problem]:
 def _check_impact_map(body: str, known: set) -> List[Problem]:
     problems: List[Problem] = []
     header, rows = parse_table(body)
+    rows = _filled_rows(rows)
     if not header:
         problems.append(Problem("impact-map-empty", "'## Impact Map' has no table"))
     elif [h.lower() for h in header] != IMPACT_COLUMNS:
@@ -101,7 +114,7 @@ def _check_impact_map(body: str, known: set) -> List[Problem]:
             "Decisions'; found '%s'" % " | ".join(header),
         ))
     elif not rows:
-        problems.append(Problem("impact-map-empty", "Impact Map table has no rows"))
+        problems.append(Problem("impact-map-empty", "Impact Map table has no rows with an Entry point"))
     else:
         for n, row in enumerate(rows, 1):
             if len(row) != len(IMPACT_COLUMNS):
@@ -117,18 +130,27 @@ def _check_impact_map(body: str, known: set) -> List[Problem]:
                         "Impact Map row %d ('%s') cites %s, which is not a decision under '## Decisions'"
                         % (n, row[0], token or "an empty id"),
                     ))
-    if not _starts_with(body, "How found:"):
-        problems.append(Problem("impact-map-how-found", "'## Impact Map' needs a line starting 'How found:'"))
+    if not _has_line(body, "How found:"):
+        problems.append(Problem(
+            "impact-map-how-found", "'## Impact Map' needs a line starting 'How found:' followed by the searches you ran",
+        ))
     return problems
 
 
 def _check_review_focus(body: str, text: str) -> List[Problem]:
-    numbers = _rf_numbers(text)
+    entries = _rf_entries(text)
+    numbers = [n for n, _ in entries]
     if not numbers:
-        if _starts_with(body, "None:"):
+        if _has_line(body, "None:"):
             return []
-        return [Problem("review-focus-format", "'## Review Focus' needs '- RF1: ...' lines or a line starting 'None:'")]
+        return [Problem(
+            "review-focus-format",
+            "'## Review Focus' needs '- RF1: ...' lines or a line starting 'None:' followed by what you checked",
+        )]
     problems: List[Problem] = []
+    for n, item in entries:
+        if not _WORD.search(item):
+            problems.append(Problem("review-focus-format", "RF%d has no text" % n))
     if not _numbered_from_one(numbers):
         problems.append(Problem(
             "review-focus-format",
