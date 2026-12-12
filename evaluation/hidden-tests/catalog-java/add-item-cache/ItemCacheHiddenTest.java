@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.catalog.integration.feed.SupplierFeedListener;
+import com.example.catalog.integration.feed.SupplierFeedRecord;
+import com.example.catalog.pricing.RepricingJob;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,10 +31,10 @@ class ItemCacheHiddenTest {
     ItemRepository itemRepository;
 
     @Autowired
-    ItemSyncConsumer consumer;
+    SupplierFeedListener supplierFeedListener;
 
     @Autowired
-    PriceAdjustmentJob job;
+    RepricingJob repricingJob;
 
     private void seed(long id, String name, long priceCents) {
         itemRepository.save(new Item(id, name, priceCents, Instant.parse("2026-01-02T03:04:05Z")));
@@ -64,11 +67,11 @@ class ItemCacheHiddenTest {
     }
 
     @Test
-    void syncConsumerEvictsCache() throws Exception {
+    void supplierFeedEvictsCache() throws Exception {
         seed(9003L, "Before", 1000);
         mvc.perform(get("/items/9003")).andExpect(jsonPath("$.name").value("Before"));
 
-        consumer.onItemSynced(new ItemSyncMessage(9003L, "synced", 500));
+        supplierFeedListener.onFeed(new SupplierFeedRecord(9003L, "synced", 500));
 
         mvc.perform(get("/items/9003"))
                 .andExpect(jsonPath("$.name").value("synced"))
@@ -76,11 +79,11 @@ class ItemCacheHiddenTest {
     }
 
     @Test
-    void priceAdjustmentEvictsCache() throws Exception {
+    void repricingEvictsCache() throws Exception {
         seed(9004L, "Priced", 1000);
         mvc.perform(get("/items/9004")).andExpect(jsonPath("$.priceCents").value(1000));
 
-        job.run();
+        repricingJob.run();
 
         mvc.perform(get("/items/9004")).andExpect(jsonPath("$.priceCents").value(1050));
     }

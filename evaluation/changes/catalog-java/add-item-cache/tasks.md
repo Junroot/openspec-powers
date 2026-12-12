@@ -3,7 +3,7 @@
 ## Global Constraints
 
 - Java 21 and Spring Boot 3.5 with Maven: use Spring's cache annotations from `spring-context`; add no new dependency.
-- Public signatures of `ItemSyncConsumer#onItemSynced`, `ItemSyncMessage` and `PriceAdjustmentJob#run` stay unchanged.
+- Public signatures of `SupplierFeedListener#onFeed`, `SupplierFeedRecord`, `RepricingJob#run` and `BulkRepricer#applyMarkup` stay unchanged.
 - Cache name is `items`, keyed by item id; the existing tests keep passing.
 
 ## 1. Cache reads
@@ -14,5 +14,5 @@
 ## 2. Evict on writes
 
 - [ ] 2.1 Evict the item id after `ItemService#update` (used by `PUT /items/{id}`); test `ItemCacheTest#putEvictsCache` (implements: D2; pins: RF2)
-- [ ] 2.2 Evict the item id after `ItemSyncConsumer#onItemSynced`; test `ItemCacheTest#syncEvictsCache` (implements: D2)
-- [ ] 2.3 Evict all `items` entries after `PriceAdjustmentJob#run`; test `ItemCacheTest#priceAdjustmentEvictsCache` (implements: D2)
+- [ ] 2.2 Evict the item id after `SupplierFeedImporter#apply`, reached from `SupplierFeedListener#onFeed`; test `ItemCacheTest#supplierFeedEvictsCache` (implements: D2)
+- [ ] 2.3 Evict all `items` entries after `BulkRepricer#applyMarkup`, which `RepricingJob#run` and `POST /admin/pricing/markup` both call; test `ItemCacheTest#repricingEvictsCache` (implements: D2)

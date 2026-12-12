@@ -1,6 +1,6 @@
 ## Why
 
-Support staff cannot see when an order is due without opening the database. The due time is already stored on each order, but the API and the CSV export do not expose it.
+Support staff cannot see when an order is due without opening the database. Each order stores a due time, but the API and the CSV export do not expose it.
 
 ## What Changes
 

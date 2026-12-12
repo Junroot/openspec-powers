@@ -2,7 +2,7 @@
 
 ## Context
 
-Orders already store a due time, but neither the order response nor the CSV export shows it. `OrderController#get` maps orders through `OrderResponse.from`, and `OrderCsvExporter#export` writes the CSV. The order response already formats `createdAt` in the customer's zone. See proposal.md for motivation.
+Each order stores a due time, but neither the order response nor the CSV export shows it. `OrderController#get` returns `OrderResponse`, built by `OrderResponse.from`, and `OrderCsvExporter#export` writes the CSV. `createdAt` stays the raw timestamp it is today. See proposal.md for motivation.
 
 ## Goals / Non-Goals
 
@@ -11,6 +11,7 @@ Orders already store a due time, but neither the order response nor the CSV expo
 
 **Non-Goals:**
 - Changing how or when the due time is stored.
+- Changing `createdAt` or the existing CSV columns.
 
 ## Decisions
 
@@ -27,9 +28,8 @@ Append `due_date` to the header and each row, using the same format and zone as 
 | Entry point | State touched | Relation to this change | Action | Decisions |
 |---|---|---|---|---|
 | GET /orders/{id} | reads orders | returns the due date | add `dueDate` to the response | D1 |
+| POST /orders | writes an order and returns it | the created order also carries the due date | none beyond the mapping change in D1 | D1 |
 | GET /orders/export.csv | reads orders | exports the due date | add the `due_date` column | D2 |
-| GET /orders/{id}/summary | reads orders | shows only the total, unaffected | — | — |
-| GET /invoices/{orderId} | reads orders | shows only the amount, unaffected | — | — |
 
 How found: `grep -rn "orderRepository\|OrderRepository" src/main` and listed the controllers that read orders.
 
@@ -37,7 +37,7 @@ How found: `grep -rn "orderRepository\|OrderRepository" src/main` and listed the
 
 | Existing code | How it is reused |
 |---|---|
-| `OrderResponse.from` | the order-to-response mapping that already formats `createdAt`; the due date is added there |
+| `OrderResponse.from` | the single order-to-response mapping; the due date is added there |
 
 ## Risks / Trade-offs
 

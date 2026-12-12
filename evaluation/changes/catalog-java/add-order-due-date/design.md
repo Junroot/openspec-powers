@@ -2,7 +2,7 @@
 
 ## Context
 
-Orders already store a due time, but neither the order response nor the CSV export shows it. `OrderController#toResponse` builds `OrderResponse` and `OrderCsvExporter#export` writes the CSV. The order response already formats `createdAt` in the customer's zone. See proposal.md for motivation.
+Each order stores a due time, but neither the order response nor the CSV export shows it. `OrderController#toResponse` builds `OrderResponse` and `OrderCsvExporter#export` writes the CSV. `createdAt` stays the raw timestamp it is today. See proposal.md for motivation.
 
 ## Goals / Non-Goals
 
@@ -11,6 +11,7 @@ Orders already store a due time, but neither the order response nor the CSV expo
 
 **Non-Goals:**
 - Changing how or when the due time is stored.
+- Changing `createdAt` or the existing CSV columns.
 
 ## Decisions
 
@@ -35,7 +36,7 @@ How found: `grep -rn "orderRepository\|OrderRepository" src/main` and listed the
 
 | Existing code | How it is reused |
 |---|---|
-| `OrderController#toResponse` | the order-to-response mapping that already formats `createdAt`; the due date is added there |
+| `OrderController#toResponse` | the single order-to-response mapping; the due date is added there |
 
 ## Risks / Trade-offs
 

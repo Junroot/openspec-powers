@@ -2,7 +2,7 @@
 
 ## Context
 
-`ItemController#get` delegates to `ItemService#get`, which reads through `ItemRepository#findById` inside a read-only transaction. Items are changed by several code paths, listed in the Impact Map. The application has no caching today. See proposal.md for motivation.
+`ItemController#get` delegates to `ItemService#get`, which reads through `ItemRepository#findById` inside a read-only transaction. Items are changed by several code paths in more than one package, listed in the Impact Map. The application has no caching today. See proposal.md for motivation.
 
 ## Goals / Non-Goals
 
@@ -22,7 +22,7 @@ Enable caching with `@EnableCaching` on `CatalogApplication` and put `@Cacheable
 
 ### D2: Evict the `items` cache on every write path
 
-Every code path that changes an item evicts the affected key, or the whole cache when it cannot know the keys, after the write. Each path is a row in the Impact Map. Rejected: TTL-only expiry, because reads would be stale for the whole TTL after a write.
+Every code path that changes an item evicts the affected key, or the whole cache when it cannot know the keys, after the write. Each path is a row in the Impact Map. Eviction goes where the write happens: on `ItemService#update`, on `SupplierFeedImporter#apply`, and on `BulkRepricer#applyMarkup`, which both `RepricingJob` and the admin endpoint call. Rejected: TTL-only expiry, because reads would be stale for the whole TTL after a write.
 
 ## Impact Map
 
@@ -30,10 +30,11 @@ Every code path that changes an item evicts the affected key, or the whole cache
 |---|---|---|---|---|
 | GET /items/{id} | reads items, fills the `items` cache | the change itself | cache the read | D1 |
 | PUT /items/{id} | writes items | a cached item goes stale | evict that id after the update | D2 |
-| ItemSyncConsumer | writes items from the `item-sync` topic | a cached item goes stale | evict that item id after the update | D2 |
-| PriceAdjustmentJob | updates every item's price | every cached item goes stale | evict all entries after the run | D2 |
+| SupplierFeedListener#onFeed -> SupplierFeedImporter#apply | writes items from the `supplier-feed` topic through `ItemRepository` | a cached item goes stale | evict that item id after the apply | D2 |
+| RepricingJob#run -> BulkRepricer#applyMarkup | raw SQL update of every price in `catalog_items` | every cached item goes stale | evict all entries after the markup | D2 |
+| POST /admin/pricing/markup -> BulkRepricer#applyMarkup | same raw SQL update | every cached item goes stale | evict all entries after the markup (same eviction as the job) | D2 |
 
-How found: started from `ItemRepository` and the `item` table; ran `grep -rn "itemRepository\|ItemRepository\|item" src/main --include=*.java` and followed the callers of `save` and of the `UPDATE item` statement; listed `@GetMapping`, `@PutMapping`, `@KafkaListener` and `@Scheduled` entry points.
+How found: listed `@GetMapping`, `@PutMapping`, `@KafkaListener` and `@Scheduled` entry points; searched for every use of `ItemRepository` outside the `item` package (`grep -rn "ItemRepository" src/main`); searched for the table name `catalog_items` and for `JdbcTemplate` and `UPDATE` statements, which found `BulkRepricer`.
 
 ## Reuse Map
 

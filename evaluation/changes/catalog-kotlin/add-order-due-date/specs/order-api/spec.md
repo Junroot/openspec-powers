@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Read an order
-The system SHALL return an order by id through `GET /orders/{id}` with its item, quantity, amount in won, creation time and due date, with both times formatted in the customer's zone as `yyyy-MM-dd HH:mm` (UTC when the order has no zone). The due date is null when the order has no due time.
+The system SHALL return an order by id through `GET /orders/{id}` with its item, quantity, amount in won, creation time and due date. The due date SHALL be formatted as `yyyy-MM-dd HH:mm` in the order's customer zone, in UTC when the order has no zone, and SHALL be null when the order has no due time.
 
 #### Scenario: Order exists
 - **WHEN** a client requests `GET /orders/{id}` for an existing order

@@ -14,70 +14,69 @@ index 8422207..9bcf899 100644
  @EnableScheduling
  public class CatalogApplication {
  
+diff --git a/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java b/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java
+index 10d92f9..c12c860 100644
+--- a/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java
++++ b/src/main/java/com/example/catalog/integration/feed/SupplierFeedImporter.java
+@@ -2,6 +2,7 @@ package com.example.catalog.integration.feed;
+ 
+ import com.example.catalog.item.ItemRepository;
+ import java.time.Instant;
++import org.springframework.cache.annotation.CacheEvict;
+ import org.springframework.stereotype.Component;
+ import org.springframework.transaction.annotation.Transactional;
+ 
+@@ -16,6 +17,7 @@ public class SupplierFeedImporter {
+         this.feedStats = feedStats;
+     }
+ 
++    @CacheEvict(cacheNames = "items", key = "#record.itemId()")
+     @Transactional
+     public void apply(SupplierFeedRecord record) {
+         itemRepository.findById(record.itemId()).ifPresentOrElse(item -> {
 diff --git a/src/main/java/com/example/catalog/item/ItemService.java b/src/main/java/com/example/catalog/item/ItemService.java
-index 415437d..6652645 100644
+index 48792c0..0cc0a0b 100644
 --- a/src/main/java/com/example/catalog/item/ItemService.java
 +++ b/src/main/java/com/example/catalog/item/ItemService.java
-@@ -1,6 +1,8 @@
- package com.example.catalog.item;
+@@ -2,6 +2,8 @@ package com.example.catalog.item;
  
+ import com.example.catalog.common.web.NotFoundException;
  import java.time.Instant;
 +import org.springframework.cache.annotation.CacheEvict;
 +import org.springframework.cache.annotation.Cacheable;
- import org.springframework.http.HttpStatus;
  import org.springframework.stereotype.Service;
  import org.springframework.transaction.annotation.Transactional;
-@@ -15,12 +17,14 @@ public class ItemService {
+ 
+@@ -14,11 +16,13 @@ public class ItemService {
          this.itemRepository = itemRepository;
      }
  
 +    @Cacheable(cacheNames = "items", key = "#id")
      @Transactional(readOnly = true)
-     public Item get(long id) {
-         return itemRepository.findById(id)
-                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Item " + id + " not found"));
+     public ItemResponse get(long id) {
+         return ItemResponse.from(find(id));
      }
  
 +    @CacheEvict(cacheNames = "items", key = "#id")
      @Transactional
-     public Item update(long id, String name, long priceCents) {
-         Item item = get(id);
-diff --git a/src/main/java/com/example/catalog/item/ItemSyncConsumer.java b/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
-index 219360f..2497892 100644
---- a/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
-+++ b/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
-@@ -1,6 +1,7 @@
- package com.example.catalog.item;
- 
- import java.time.Instant;
-+import org.springframework.cache.annotation.CacheEvict;
- import org.springframework.kafka.annotation.KafkaListener;
- import org.springframework.stereotype.Component;
- 
-@@ -13,6 +14,7 @@ public class ItemSyncConsumer {
-         this.itemRepository = itemRepository;
-     }
- 
-+    @CacheEvict(cacheNames = "items", key = "#message.itemId()")
-     @KafkaListener(topics = "item-sync")
-     public void onItemSynced(ItemSyncMessage message) {
-         Item item = itemRepository.findById(message.itemId())
-diff --git a/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java b/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
-index a1d07ee..c7552fa 100644
---- a/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
-+++ b/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
+     public ItemResponse update(long id, String name, long priceCents) {
+         Item item = find(id);
+diff --git a/src/main/java/com/example/catalog/pricing/BulkRepricer.java b/src/main/java/com/example/catalog/pricing/BulkRepricer.java
+index b0915ad..ea87b95 100644
+--- a/src/main/java/com/example/catalog/pricing/BulkRepricer.java
++++ b/src/main/java/com/example/catalog/pricing/BulkRepricer.java
 @@ -1,5 +1,6 @@
- package com.example.catalog.item;
+ package com.example.catalog.pricing;
  
 +import org.springframework.cache.annotation.CacheEvict;
  import org.springframework.jdbc.core.JdbcTemplate;
- import org.springframework.scheduling.annotation.Scheduled;
  import org.springframework.stereotype.Component;
-@@ -13,6 +14,7 @@ public class PriceAdjustmentJob {
+ import org.springframework.transaction.annotation.Transactional;
+@@ -13,6 +14,7 @@ public class BulkRepricer {
          this.jdbcTemplate = jdbcTemplate;
      }
  
 +    @CacheEvict(cacheNames = "items", allEntries = true)
-     @Scheduled(cron = "0 0 3 * * *")
-     public void run() {
-         jdbcTemplate.update("UPDATE item SET price_cents = price_cents * 105 / 100");
+     @Transactional
+     public int applyMarkup(int percent) {
+         return jdbcTemplate.update(

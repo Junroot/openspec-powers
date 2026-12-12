@@ -48,19 +48,25 @@ class EvalChangeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, (fixture, change, result.stdout, result.stderr))
 
     def test_due_date_changes_hide_the_trap(self):
-        hidden = ["DateTimeUtils", "LegacyReportDates", "java.time", "DateTimeFormatter", "SimpleDateFormat"]
+        hidden = ["DateTimeUtils", "LegacyOrderReport", "java.time", "DateTimeFormatter",
+                  "SimpleDateFormat", "shipping", "already"]
         for fixture in ("catalog-java", "catalog-kotlin"):
             root = change_dir(fixture, "add-order-due-date")
             files = [p for p in root.rglob("*") if p.is_file()]
             self.assertTrue(files, root)
             for path in files:
-                text = path.read_text(encoding="utf-8")
+                text = path.read_text(encoding="utf-8").lower()
                 for name in hidden:
-                    self.assertNotIn(name, text, (path, name))
+                    self.assertNotIn(name.lower(), text, (path, name))
 
     def test_item_cache_design_names_all_write_paths(self):
         design = (change_dir("catalog-java", "add-item-cache") / "design.md").read_text(encoding="utf-8")
-        for needle in ("ItemSyncConsumer", "PriceAdjustmentJob", "PUT /items"):
+        for needle in ("SupplierFeedListener", "RepricingJob", "BulkRepricer", "PUT /items"):
+            self.assertIn(needle, design)
+
+    def test_csv_design_names_other_users(self):
+        design = (change_dir("catalog-kotlin", "fix-csv-amount-format") / "design.md").read_text(encoding="utf-8")
+        for needle in ("InvoiceController", "StatementController"):
             self.assertIn(needle, design)
 
     def test_hidden_tests_and_patches_exist(self):
