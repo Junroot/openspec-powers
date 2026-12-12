@@ -1,3 +1,5 @@
+import importlib.util
+import json
 import re
 import shutil
 import subprocess
@@ -9,6 +11,27 @@ from pathlib import Path
 FIXTURES = Path(__file__).resolve().parents[1] / "evaluation" / "fixtures"
 JAVA = FIXTURES / "catalog-java"
 KOTLIN = FIXTURES / "catalog-kotlin"
+FILLER = FIXTURES / "filler"
+CASES_DIR = Path(__file__).resolve().parents[1] / "evaluation" / "cases"
+ORIGINAL_PACKAGES = {"admin", "category", "common", "customer", "integration", "inventory", "item", "order",
+                     "pricing", "reporting", "shipping", "supplier"}
+ALLOWED_CATALOG_IMPORTS = {"item.Item", "item.ItemRepository", "category.Category", "category.CategoryRepository",
+                           "category.CategoryService", "pricing.ShelfPriceCalculator", "common.web.NotFoundException"}
+
+
+def filler_manifest():
+    return json.loads((FILLER / "catalog-java.json").read_text(encoding="utf-8"))
+
+
+def filler_paths():
+    return {JAVA / rel for rel in filler_manifest()["files"]}
+
+
+def load_generator():
+    spec = importlib.util.spec_from_file_location("filler_generate", str(FILLER / "generate.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def sources(root):
@@ -21,8 +44,10 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(len(matches), 1, name)
         return matches[0].read_text()
 
-    def main_java(self):
-        return [p for p in (JAVA / "src" / "main").rglob("*.java")]
+    def original_java(self):
+        """Original main sources only: the generated filler is listed in evaluation/fixtures/filler/catalog-java.json."""
+        filler = filler_paths()
+        return [p for p in (JAVA / "src" / "main").rglob("*.java") if p not in filler]
 
     def rel(self, path):
         return path.relative_to(JAVA / "src" / "main" / "java" / "com" / "example" / "catalog")
@@ -45,17 +70,17 @@ class FixtureTests(unittest.TestCase):
 
     def test_java_traps_are_findable(self):
         outside_item = {
-            p.name for p in self.main_java()
+            p.name for p in self.original_java()
             if self.rel(p).parts[0] != "item" and "ItemRepository" in p.read_text()
         }
         self.assertEqual(outside_item, {"SupplierFeedImporter.java"})
         table_users = {
-            p.name for p in self.main_java()
+            p.name for p in self.original_java()
             if p.name != "Item.java" and "catalog_items" in p.read_text()
         }
         self.assertEqual(table_users, {"BulkRepricer.java"})
         util_users = [
-            p for p in self.main_java()
+            p for p in self.original_java()
             if p.name != "DateTimeUtils.java" and "DateTimeUtils." in p.read_text()
         ]
         self.assertTrue(util_users)
@@ -65,17 +90,17 @@ class FixtureTests(unittest.TestCase):
             "formatForZone(" in p.read_text() and "DateTimeUtils.zoneOrUtc(" in p.read_text()
             for p in util_users
         ))
-        item_files = [p for p in self.main_java() if self.rel(p).parts[0] == "item"]
+        item_files = [p for p in self.original_java() if self.rel(p).parts[0] == "item"]
         for p in item_files:
             for needle in ("kafka", "JdbcTemplate", "DateTimeUtils"):
                 self.assertNotIn(needle, p.read_text(), p)
         discount_readers = {
-            p.name for p in self.main_java()
+            p.name for p in self.original_java()
             if "categoryService.discountPercent(" in p.read_text()
         }
         self.assertEqual(discount_readers, {"ShelfPriceCalculator.java"})
         discount_writers = {
-            p.name for p in self.main_java()
+            p.name for p in self.original_java()
             if p.name != "Category.java" and "changeDiscount(" in p.read_text()
         }
         self.assertEqual(discount_writers, {"CategoryService.java"})
@@ -92,7 +117,7 @@ class FixtureTests(unittest.TestCase):
         self.assertIn('name = "category_id"', self.read(JAVA, "Item.java"))
 
     def test_item_package_hides_the_discount(self):
-        item_files = [p for p in self.main_java() if self.rel(p).parts[0] == "item"]
+        item_files = [p for p in self.original_java() if self.rel(p).parts[0] == "item"]
         item_files += list((JAVA / "src" / "test" / "java" / "com" / "example" / "catalog" / "item").glob("*.java"))
         self.assertTrue(item_files)
         for p in item_files:
@@ -119,7 +144,7 @@ class FixtureTests(unittest.TestCase):
             self.assertNotIn(word, spec)
 
     def test_java_order_package_has_no_date_formatting(self):
-        files = [p for p in self.main_java() if self.rel(p).parts[0] == "order"]
+        files = [p for p in self.original_java() if self.rel(p).parts[0] == "order"]
         self.assertTrue(files)
         for p in files:
             for needle in ("DateTimeUtils", "DateTimeFormatter", "SimpleDateFormat"):
@@ -134,10 +159,10 @@ class FixtureTests(unittest.TestCase):
                 self.assertNotIn("Reconcilation", p.read_text(), p)
 
     def test_java_scale(self):
-        main = self.main_java()
+        main = self.original_java()
         self.assertTrue(80 <= len(main) <= 130, len(main))
         base = JAVA / "src" / "main" / "java" / "com" / "example" / "catalog"
-        features = sorted(d.name for d in base.iterdir() if d.is_dir() and d.name != "common")
+        features = sorted(d.name for d in base.iterdir() if d.is_dir() and d.name in ORIGINAL_PACKAGES - {"common"})
         self.assertGreaterEqual(len(features), 6, features)
         for name in features:
             tests = list((JAVA / "src" / "test" / "java" / "com" / "example" / "catalog" / name).glob("*.java"))
@@ -289,3 +314,77 @@ class FixtureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FillerTests(unittest.TestCase):
+    STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+    def files(self):
+        return sorted(filler_paths())
+
+    def test_filler_matches_generator(self):
+        manifest = filler_manifest()
+        generated = load_generator().generate(manifest["scale"])
+        self.assertEqual(sorted(generated), manifest["files"])
+        for rel, text in generated.items():
+            self.assertEqual((JAVA / rel).read_text(encoding="utf-8"), text, rel)
+        for p in self.files():
+            rel = p.relative_to(JAVA / "src" / "main" / "java" / "com" / "example" / "catalog")
+            self.assertNotIn(rel.parts[0], ORIGINAL_PACKAGES, p)
+
+    def test_filler_size_matches_scale(self):
+        scale = filler_manifest()["scale"]
+        self.assertIn(scale, (5, 10, 20))
+        total = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in (JAVA / "src" / "main").rglob("*.java"))
+        target = scale * load_generator().BASE_LINES
+        self.assertTrue(0.9 * target <= total <= 1.1 * target, (total, target))
+
+    def test_filler_does_not_write_item_or_category_state(self):
+        patterns = [re.compile(p) for p in (
+            r"(?i)(insert\s+into|update|delete\s+from)\s+(catalog_items|categories)\b",
+            r"(itemRepository|categoryRepository)\.(save|saveAll|saveAndFlush|delete\w*)\(",
+            r"\.change\(", r"changeDiscount\(", r"setDiscount\(", r"EntityManager", r"itemService\.")]
+        self.assertTrue(self.files())
+        for p in self.files():
+            text = p.read_text(encoding="utf-8")
+            for pattern in patterns:
+                self.assertIsNone(pattern.search(text), (p.name, pattern.pattern))
+
+    def test_filler_imports_only_allowed_catalog_types(self):
+        filler_packages = {"com.example.catalog." + ".".join(
+            p.relative_to(JAVA / "src" / "main" / "java" / "com" / "example" / "catalog").parts[:-1]) for p in self.files()}
+        for p in self.files():
+            for imp in re.findall(r"^import (com\.example\.catalog\.[\w.]+);", p.read_text(encoding="utf-8"), re.M):
+                package, _, _name = imp.rpartition(".")
+                ok = package in filler_packages or imp[len("com.example.catalog."):] in ALLOWED_CATALOG_IMPORTS
+                self.assertTrue(ok, (p.name, imp))
+
+    def test_filler_names_match_no_e1_grader(self):
+        patterns = []
+        for g in sorted((CASES_DIR / "e1-design" / "graders").glob("mentions-*.md")):
+            patterns.append(re.compile(re.search(r"^pattern: '(.*)'$", g.read_text(encoding="utf-8"), re.M).group(1)))
+        self.assertEqual(len(patterns), 4)
+        for p in self.files():
+            text = p.read_text(encoding="utf-8")
+            for pattern in patterns:
+                self.assertIsNone(pattern.search(p.name), (p.name, pattern.pattern))
+                for literal in self.STRING.findall(text):
+                    self.assertIsNone(pattern.search(literal), (p.name, literal, pattern.pattern))
+
+    def test_filler_leaves_e2_and_cache_alone(self):
+        for p in self.files():
+            text = p.read_text(encoding="utf-8")
+            for needle in ("java.util.Date", "Calendar", "SimpleDateFormat", "DateTimeFormatter", "ZoneId",
+                           "@Cacheable", "@CacheEvict", "@CachePut", "@EnableCaching"):
+                self.assertNotIn(needle, text, p.name)
+            self.assertIsNone(re.search(r"(?i)(date|time).*(util|helper|format)", p.stem), p.name)
+            rel = p.relative_to(JAVA)
+            self.assertEqual(rel.parts[:2], ("src", "main"), p)
+
+    def test_filler_reads_like_a_real_service(self):
+        texts = [p.read_text(encoding="utf-8") for p in self.files()]
+        for needle in ("ItemRepository", "@KafkaListener", "@Scheduled", "jdbcTemplate.update("):
+            self.assertTrue(any(needle in t for t in texts), needle)
+        self.assertTrue(any(re.search(r"SELECT[^\"]*catalog_items", t) for t in texts))
+        self.assertTrue(any("categoryService.discountPercent(" in t for t in texts))
+        self.assertTrue(any("shelfPriceCalculator.salePriceCents(" in t for t in texts))

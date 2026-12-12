@@ -85,6 +85,23 @@ class ToolchainTest(unittest.TestCase):
         toolchain.prepare(self.root / "tool", _fake_jdk(self.root / "jdk"), repo, run=self.runner)
         self.assertTrue(any(c[0][0] == "mvn" for c in self.calls))
 
+    def test_prepare_skips_fixture_dirs_without_a_pom(self):
+        repo = self.root / "repo"
+        shutil.copytree(str(REPO / "evaluation" / "fixtures"), str(repo / "evaluation" / "fixtures"),
+                        ignore=shutil.ignore_patterns("target"))
+        shutil.copytree(str(REPO / "evaluation" / "hidden-tests"), str(repo / "evaluation" / "hidden-tests"))
+        (repo / "evaluation" / "fixtures" / "tools").mkdir()
+        (repo / "evaluation" / "fixtures" / "tools" / "generate.py").write_text("print()\n")
+        warmed = []
+
+        def run(cmd, **kwargs):
+            if cmd[0] == "mvn":
+                warmed.append((Path(kwargs["cwd"]) / "pom.xml").is_file())
+            return _ok(cmd)
+        toolchain.prepare(self.root / "tool", _fake_jdk(self.root / "jdk"), repo, run=run)
+        self.assertTrue(warmed)
+        self.assertTrue(all(warmed))
+
     def test_prepare_rejects_tool_dir_in_home_and_non_21_jdk(self):
         jdk21 = _fake_jdk(self.root / "j21")
         with self.assertRaises(ValueError):

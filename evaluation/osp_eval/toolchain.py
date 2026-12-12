@@ -68,7 +68,8 @@ def _warm(tool_dir: Path, repo: Path, run) -> None:
     env["PATH"] = str(tool_dir / "jdk" / "bin") + os.pathsep + env.get("PATH", "")
     base = repo / "evaluation"
     jobs = []  # (fixture, patch or None, hidden test file or None)
-    for fixture in sorted(p for p in (base / "fixtures").iterdir() if p.is_dir()):
+    # A fixture is a Maven project; other folders here (the filler generator) are tools, not fixtures.
+    for fixture in sorted(p for p in (base / "fixtures").iterdir() if (p / "pom.xml").is_file()):
         jobs.append((fixture, None, None))
         for patch in sorted((base / "hidden-tests" / fixture.name).glob("*/solution.patch")):
             tests = sorted(p for p in patch.parent.iterdir() if p.suffix in (".java", ".kt"))
