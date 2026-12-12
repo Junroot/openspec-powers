@@ -15,7 +15,7 @@ from typing import List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from osp_eval import collect as collect_mod, report as report_mod, toolchain  # noqa: E402
+from osp_eval import collect as collect_mod, inputs as inputs_mod, report as report_mod, toolchain  # noqa: E402
 from osp_eval.cases import CASES  # noqa: E402
 from osp_eval.grade import run_hidden_test  # noqa: E402
 from osp_eval.suite import build_openspec_plugin, build_suite  # noqa: E402
@@ -200,6 +200,7 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
         "arm": args.arm, "model": args.model, "judge_model": args.judge_model, "runs": args.runs,
         "claude_version": doc.get("claudeVersion"), "openspec_version": openspec_version,
         "started": doc.get("startedAt"), "partial": bool(doc["partial"]), "cost_usd": doc.get("costUsd"),
+        "inputs": inputs_mod.input_hashes(REPO, sorted({r["case"] for r in records})),
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     out("run: %d records in %s (cost %s, partial=%s)" % (
@@ -238,8 +239,11 @@ def read_run_dir(path: Path) -> List[Tuple[dict, str]]:
 
 
 def report_runs(args, out=print) -> int:
-    """Merge run dirs and record dirs into summary.md, summary.ko.md, <arm>.runs.jsonl and <arm>.meta.json under --out."""
-    records, metas, copies, sources = [], [], [], []
+    """Merge run dirs and record dirs into summary.md, summary.ko.md, <arm>.runs.jsonl and <arm>.meta.json under --out.
+
+    Several sources of one arm are merged case by case (report_mod.merge_parts): only when their cases do not
+    overlap and their input hashes match the repo now."""
+    by_arm = {}  # type: dict
     for name in args.run_dirs:
         src = Path(name)
         try:
@@ -248,17 +252,24 @@ def report_runs(args, out=print) -> int:
         except (OSError, ValueError) as exc:
             out("report: cannot read %s: %s" % (src.name, exc))
             return 1
-        for (meta, text), recs in zip(pairs, parsed):
-            for earlier, origin in zip(metas, sources):
-                if earlier.get("arm") == meta.get("arm"):
-                    out("report: arm %s appears in two run dirs (%s and %s); pass one run dir per arm" % (
-                        meta.get("arm"), origin, src.name))
-                    return 1
-            records += recs
-            metas.append(meta)
-            sources.append(src.name)
-            copies.append(("%s.runs.jsonl" % meta["arm"], text))
-            copies.append(("%s.meta.json" % meta["arm"], json.dumps(meta, indent=2) + "\n"))
+        for (meta, _text), recs in zip(pairs, parsed):
+            by_arm.setdefault(meta.get("arm"), []).append((meta, recs, src.name))
+    records, metas, copies = [], [], []
+    for arm, parts in by_arm.items():
+        if len(parts) == 1:
+            meta, recs, _ = parts[0]
+        else:
+            cases = sorted({r.get("case") for _, rs, _ in parts for r in rs})
+            try:
+                meta, recs = report_mod.merge_parts(arm, [(m, rs) for m, rs, _ in parts],
+                                                    inputs_mod.input_hashes(REPO, cases))
+            except ValueError as exc:
+                out("report: cannot merge arm %s from %s: %s" % (arm, ", ".join(n for _, _, n in parts), exc))
+                return 1
+        records += recs
+        metas.append(meta)
+        copies.append(("%s.runs.jsonl" % arm, "".join(json.dumps(r) + "\n" for r in recs)))
+        copies.append(("%s.meta.json" % arm, json.dumps(meta, indent=2) + "\n"))
     summary = report_mod.summarize(records)
     incomparable = report_mod.comparability(metas)
     verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas), incomparable)

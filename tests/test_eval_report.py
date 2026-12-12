@@ -6,6 +6,9 @@ from pathlib import Path
 
 import run as runner
 from osp_eval import report
+from osp_eval.inputs import input_hashes
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 def rec(arm, case, caught, tokens=100, score=1.0, cost=1.0, dur=10.0, error=None):
@@ -64,6 +67,16 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.status(4, 4, "e1-design", "e1-effect"), "fail")
         self.assertEqual(self.status(None, 1, "e1-design", "e1-effect"), "n/a")
         self.assertEqual(self.status(4, None, "e1-design", "e1-effect"), "n/a")
+
+    def test_e3_effect_verdict(self):
+        self.assertEqual(self.status(4, 2, "e3-design", "e3-effect"), "pass")
+        self.assertEqual(self.status(4, 4, "e3-design", "e3-effect"), "fail")
+        self.assertEqual(self.status(None, 2, "e3-design", "e3-effect"), "n/a")
+
+    def test_e4_boundary_verdict(self):
+        self.assertEqual(self.status(4, None, "e4-design", "e4-boundary"), "pass")
+        self.assertEqual(self.status(3, 5, "e4-design", "e4-boundary"), "fail")
+        self.assertEqual(self.status(None, 2, "e4-design", "e4-boundary"), "n/a")
 
     def test_e1_fidelity_verdict(self):
         self.assertEqual(self.status(5, 5, "e1-impl", "e1-fidelity"), "pass")
@@ -134,6 +147,23 @@ class RenderTests(unittest.TestCase):
         lines = en.splitlines()
         self.assertTrue(lines[lines.index("- Runs per case: 5") + 2].startswith("Repo access"))
 
+    def test_render_lists_plugin_skill_and_path(self):
+        fired = dict(rec("plugin", "e3-design", True), skills=["openspec-powers:change"], path="light")
+        quiet = dict(rec("plugin", "e3-design", False), skills=[], path=None, index=1)
+        base = dict(rec("baseline", "e3-design", False), skills=[], path=None)
+        records = [fired, quiet, base]
+        summary = report.summarize(records)
+        verdicts = report.verdicts(summary, False)
+        for lang, title in (("en", "## Plugin arm"), ("ko", "## 플러그인 갈래")):
+            text = report.render(summary, verdicts, [meta("baseline"), meta("plugin")], lang, records=records)
+            self.assertIn(title, text)
+            rows = [l for l in text.split(title, 1)[1].splitlines() if l.startswith("| e3-design")]
+            self.assertEqual(len(rows), 1, text)
+            self.assertIn("1/2", rows[0])
+        old = runs("plugin", "e3-design", 1, 2)
+        text = report.render(report.summarize(old), [], [meta("plugin")], "en", records=old)
+        self.assertNotIn("## Plugin arm", text)
+
     def test_header_and_criteria(self):
         text = report.render(self.summary, self.verdicts, self.metas, "en")
         for needle in ("2026-12-12", "2.1.346", "2.4.0", "sonnet", "E1 effect", "E1 fidelity", "Token cap (e1-design)"):
@@ -182,6 +212,67 @@ class ComparabilityTests(unittest.TestCase):
         self.assertNotIn("NOT COMPARABLE", report.render(summary, vl, metas, "en"))
 
 
+def hashed(arm, cases, **changes):
+    m = meta(arm)
+    m["inputs"] = dict(input_hashes(REPO, cases), **changes)
+    return m
+
+
+class MergeTests(unittest.TestCase):
+    def test_merge_accepts_disjoint_parts_with_current_inputs(self):
+        current = input_hashes(REPO, ["e1-design", "e3-design"])
+        a, b = hashed("baseline", ["e1-design"]), hashed("baseline", ["e3-design"])
+        b["started"], b["cost_usd"] = "2026-12-11T00:00:00Z", 1.5
+        merged, records = report.merge_parts("baseline", [(a, runs("baseline", "e1-design", 1, 5)),
+                                                          (b, runs("baseline", "e3-design", 2, 5))], current)
+        self.assertEqual(len(records), 10)
+        self.assertEqual(merged["cost_usd"], 5.0)
+        self.assertEqual(merged["started"], "2026-12-11T00:00:00Z")
+        self.assertEqual(merged["inputs"]["e1-design"], current["e1-design"])
+        self.assertEqual(merged["inputs"]["e3-design"], current["e3-design"])
+        self.assertEqual([p["cases"] for p in merged["parts"]], [["e1-design"], ["e3-design"]])
+
+    def test_merge_rejects_overlapping_cases(self):
+        current = input_hashes(REPO, ["e1-design"])
+        parts = [(hashed("baseline", ["e1-design"]), runs("baseline", "e1-design", 1, 2))] * 2
+        with self.assertRaisesRegex(ValueError, "e1-design"):
+            report.merge_parts("baseline", parts, current)
+
+    def test_merge_rejects_changed_inputs(self):
+        current = input_hashes(REPO, ["e1-design", "e3-design"])
+        parts = [(hashed("baseline", ["e1-design"], **{"e1-design": "0" * 16}), runs("baseline", "e1-design", 1, 2)),
+                 (hashed("baseline", ["e3-design"]), runs("baseline", "e3-design", 1, 2))]
+        with self.assertRaisesRegex(ValueError, "e1-design"):
+            report.merge_parts("baseline", parts, current)
+
+    def test_merge_rejects_parts_without_inputs(self):
+        current = input_hashes(REPO, ["e1-design", "e3-design"])
+        parts = [(meta("baseline"), runs("baseline", "e1-design", 1, 2)),
+                 (hashed("baseline", ["e3-design"]), runs("baseline", "e3-design", 1, 2))]
+        with self.assertRaisesRegex(ValueError, "input hashes"):
+            report.merge_parts("baseline", parts, current)
+
+    def test_plugin_merge_checks_the_plugin_hash(self):
+        current = input_hashes(REPO, ["e1-design", "e3-design"])
+        stale = {"plugin": "f" * 16}
+        base = [(hashed("baseline", ["e1-design"], **stale), runs("baseline", "e1-design", 1, 2)),
+                (hashed("baseline", ["e3-design"]), runs("baseline", "e3-design", 1, 2))]
+        report.merge_parts("baseline", base, current)
+        plug = [(hashed("plugin", ["e1-design"], **stale), runs("plugin", "e1-design", 1, 2)),
+                (hashed("plugin", ["e3-design"]), runs("plugin", "e3-design", 1, 2))]
+        with self.assertRaisesRegex(ValueError, "plugin"):
+            report.merge_parts("plugin", plug, current)
+
+    def test_comparability_flags_differing_inputs(self):
+        a, b = hashed("baseline", ["e1-design"]), hashed("plugin", ["e1-design"])
+        self.assertEqual(report.comparability([a, b]), [])
+        b["inputs"]["plugin"] = "f" * 16
+        self.assertEqual(report.comparability([a, b]), [])
+        b["inputs"]["e1-design"] = "0" * 16
+        self.assertEqual(report.comparability([a, b]), ["inputs"])
+        self.assertEqual(report.comparability([meta("baseline"), b]), [])
+
+
 class ReportCommandTests(unittest.TestCase):
     def test_report_writes_private_summaries(self):
         tmp = Path(tempfile.mkdtemp())
@@ -226,17 +317,26 @@ class ReportCommandTests(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
         return tmp
 
-    def test_duplicate_arm_is_rejected(self):
+    def test_report_merges_or_rejects_same_arm_parts(self):
         tmp = self._tmp()
-        dirs = self._dirs(tmp, [("plugin", runs("plugin", "e1-design", 1, 2)), ("plugin", runs("plugin", "e1-design", 2, 2))])
-        out, lines = tmp / "o", []
-        self.assertEqual(runner.main(["report", *dirs, "--out", str(out)], out=lines.append), 1)
-        msg = "\n".join(lines)
-        self.assertIn("plugin", msg)
+        dirs = self._dirs(tmp, [("baseline", runs("baseline", "e1-design", 1, 2)),
+                                ("baseline", runs("baseline", "e3-design", 2, 2))])
+        for d, case in zip(dirs, ("e1-design", "e3-design")):
+            (Path(d) / "meta.json").write_text(json.dumps(hashed("baseline", [case])))
+        out = tmp / "o"
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out)], out=lambda m: None), 0)
+        lines = (out / "baseline.runs.jsonl").read_text().splitlines()
+        self.assertEqual(sorted({json.loads(l)["case"] for l in lines}), ["e1-design", "e3-design"])
+        self.assertEqual(len(json.loads((out / "baseline.meta.json").read_text())["parts"]), 2)
+        (Path(dirs[1]) / "meta.json").write_text(json.dumps(hashed("baseline", ["e3-design"], **{"e3-design": "0" * 16})))
+        out2, msgs = tmp / "o2", []
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out2)], out=msgs.append), 1)
+        msg = "\n".join(msgs)
+        self.assertIn("baseline", msg)
+        self.assertIn("e3-design", msg)
         for d in dirs:
-            self.assertIn(Path(d).name, msg)
             self.assertNotIn(d, msg)
-        self.assertFalse(out.exists() and list(out.iterdir()))
+        self.assertFalse(out2.exists() and list(out2.iterdir()))
 
     def _refused(self, record, pattern_hint):
         tmp = self._tmp()

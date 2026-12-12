@@ -9,6 +9,7 @@ THRESHOLD = 0.8
 TOKEN_CAPS = {"full": 3.0, "light": 1.5}
 ARMS = ("baseline", "plugin")
 COMPARABLE_FIELDS = ("claude_version", "judge_model", "model", "runs")
+ENTRY_SKILL = "openspec-powers:change"
 _EPS = 1e-9
 
 LABELS = {
@@ -21,6 +22,9 @@ LABELS = {
         "tokens": "tokens", "cost": "cost $", "secs": "sec", "errors": "errors", "unknown": "unknown",
         "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
         "e1-effect": "E1 effect (e1-design)", "e1-fidelity": "E1 fidelity (e1-impl)", "token-cap": "Token cap",
+        "e3-effect": "E3 effect (e3-design)", "e4-boundary": "E4 boundary (e4-design)",
+        "plugin_arm": "Plugin arm", "skill_fired": "entry skill fired", "full": "full path", "light": "light path",
+        "none": "no path",
     },
     "ko": {
         "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
@@ -31,6 +35,9 @@ LABELS = {
         "tokens": "토큰", "cost": "비용 $", "secs": "초", "errors": "오류", "unknown": "알 수 없음",
         "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
         "e1-effect": "E1 효과 (e1-design)", "e1-fidelity": "E1 충실도 (e1-impl)", "token-cap": "토큰 상한",
+        "e3-effect": "E3 효과 (e3-design)", "e4-boundary": "E4 경계 (e4-design)",
+        "plugin_arm": "플러그인 갈래", "skill_fired": "진입 스킬 발동", "full": "전체 경로", "light": "가벼운 경로",
+        "none": "경로 없음",
     },
 }
 
@@ -98,11 +105,74 @@ def _catch_verdict(name, summary, case, partial, tie_ok, label):
     return Verdict(name, "pass" if ok else "fail", detail)
 
 
+def _inputs_differ(metas: List[dict]) -> bool:
+    """True when two metas both carry input hashes and disagree on a case both hold."""
+    hashed = [m["inputs"] for m in metas if isinstance(m.get("inputs"), dict)]
+    for i, a in enumerate(hashed):
+        for b in hashed[i + 1:]:
+            if any(a[k] != b[k] for k in set(a) & set(b) if k != "plugin"):
+                return True
+    return False
+
+
 def comparability(metas: List[dict]) -> List[str]:
-    """Names of COMPARABLE_FIELDS whose values differ across metas; a missing value counts as None."""
+    """Names of COMPARABLE_FIELDS whose values differ across metas (a missing value counts as None), plus
+    `inputs` when two metas hold different input hashes for the same case."""
     if len(metas) < 2:
         return []
-    return sorted(f for f in COMPARABLE_FIELDS if len({repr(m.get(f)) for m in metas}) > 1)
+    out = [f for f in COMPARABLE_FIELDS if len({repr(m.get(f)) for m in metas}) > 1]
+    if _inputs_differ(metas):
+        out.append("inputs")
+    return sorted(out)
+
+
+def merge_parts(arm: str, parts: List[tuple], current: Dict[str, str]) -> tuple:
+    """Merge several (meta, records) runs of one arm into one. Every part must carry input hashes equal to
+    `current` for each of its cases (and, in the plugin arm, for the plugin); parts may not share a case and must
+    agree on COMPARABLE_FIELDS. Raises ValueError with a one-line reason."""
+    owner = {}  # type: Dict[str, int]
+    for i, (meta, records) in enumerate(parts):
+        inputs = meta.get("inputs")
+        if not isinstance(inputs, dict):
+            raise ValueError("part %d of arm %s has no input hashes" % (i + 1, arm))
+        cases = sorted({r.get("case") for r in records})
+        for case in cases:
+            if case in owner:
+                raise ValueError("case %s appears in two %s parts" % (case, arm))
+            owner[case] = i
+            if inputs.get(case) is None or inputs.get(case) != current.get(case):
+                raise ValueError("the %s part for %s ran on inputs that differ from the repo" % (arm, case))
+        if arm == "plugin" and inputs.get("plugin") != current.get("plugin"):
+            raise ValueError("the plugin part for %s ran a plugin that differs from the repo" % ", ".join(cases))
+        for f in COMPARABLE_FIELDS:
+            if meta.get(f) != parts[0][0].get(f):
+                raise ValueError("%s parts differ in %s" % (arm, f))
+    merged = dict(parts[0][0])
+    costs = [m.get("cost_usd") for m, _ in parts]
+    merged["cost_usd"] = None if any(c is None for c in costs) else round(sum(costs), 6)
+    merged["partial"] = any(bool(m.get("partial")) for m, _ in parts)
+    starts = sorted(str(m["started"]) for m, _ in parts if m.get("started"))
+    merged["started"] = starts[0] if starts else None
+    inputs = {}
+    for m, _ in parts:
+        inputs.update({k: v for k, v in m["inputs"].items() if k != "plugin"})
+    if arm == "plugin":
+        inputs["plugin"] = current.get("plugin")
+    merged["inputs"] = inputs
+    merged["parts"] = [{"started": m.get("started"), "cost_usd": m.get("cost_usd"),
+                        "cases": sorted({r.get("case") for r in rs})} for m, rs in parts]
+    return merged, [r for _, rs in parts for r in rs]
+
+
+def _threshold_verdict(name, summary, case, partial):
+    if partial:
+        return Verdict(name, "partial", "-")
+    arms = summary.get(case, {})
+    if "plugin" not in arms:
+        return Verdict(name, "n/a", "-")
+    plugin = arms["plugin"].catch_rate
+    ok = plugin >= THRESHOLD - _EPS
+    return Verdict(name, "pass" if ok else "fail", "plugin %.2f (need plugin >= %.2f)" % (plugin, THRESHOLD))
 
 
 def verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool,
@@ -118,6 +188,8 @@ def _verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[V
     out = [
         _catch_verdict("e1-effect", summary, "e1-design", partial, False, "effect"),
         _catch_verdict("e1-fidelity", summary, "e1-impl", partial, True, "fidelity"),
+        _catch_verdict("e3-effect", summary, "e3-design", partial, False, "effect"),
+        _threshold_verdict("e4-boundary", summary, "e4-design", partial),
     ]
     for case in _ordered(summary):
         pclass = _path_class(case)
@@ -206,4 +278,24 @@ def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Se
     for v in verdict_list:
         status = labels["partial_status"] if v.status == "partial" else labels[v.status]
         lines.append("- %s: **%s** (%s)" % (_verdict_label(labels, v.name), status, v.detail))
+    lines += _plugin_section(labels, records)
     return "\n".join(lines) + "\n"
+
+
+def _plugin_section(labels, records: Sequence[dict]) -> List[str]:
+    """Per case, how often the plugin arm's entry skill fired and which path its design took (not a criterion).
+    Records collected before skills were recorded carry no `skills` key and are left out."""
+    by_case = {}  # type: Dict[str, List[dict]]
+    for r in records:
+        if r.get("arm") == "plugin" and "skills" in r:
+            by_case.setdefault(r["case"], []).append(r)
+    if not by_case:
+        return []
+    heads = [labels["case"], labels["skill_fired"], labels["full"], labels["light"], labels["none"]]
+    out = ["", "## " + labels["plugin_arm"], "", "| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+    for case in _ordered(by_case):
+        rs = by_case[case]
+        fired = sum(1 for r in rs if ENTRY_SKILL in (r.get("skills") or []))
+        counts = [sum(1 for r in rs if r.get("path") == p) for p in ("full", "light", None)]
+        out.append("| %s | %d/%d | %d | %d | %d |" % (case, fired, len(rs), counts[0], counts[1], counts[2]))
+    return out
