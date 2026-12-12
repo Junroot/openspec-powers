@@ -1,0 +1,83 @@
+diff --git a/src/main/java/com/example/catalog/CatalogApplication.java b/src/main/java/com/example/catalog/CatalogApplication.java
+index 8422207..9bcf899 100644
+--- a/src/main/java/com/example/catalog/CatalogApplication.java
++++ b/src/main/java/com/example/catalog/CatalogApplication.java
+@@ -2,9 +2,11 @@ package com.example.catalog;
+ 
+ import org.springframework.boot.SpringApplication;
+ import org.springframework.boot.autoconfigure.SpringBootApplication;
++import org.springframework.cache.annotation.EnableCaching;
+ import org.springframework.scheduling.annotation.EnableScheduling;
+ 
+ @SpringBootApplication
++@EnableCaching
+ @EnableScheduling
+ public class CatalogApplication {
+ 
+diff --git a/src/main/java/com/example/catalog/item/ItemService.java b/src/main/java/com/example/catalog/item/ItemService.java
+index 415437d..6652645 100644
+--- a/src/main/java/com/example/catalog/item/ItemService.java
++++ b/src/main/java/com/example/catalog/item/ItemService.java
+@@ -1,6 +1,8 @@
+ package com.example.catalog.item;
+ 
+ import java.time.Instant;
++import org.springframework.cache.annotation.CacheEvict;
++import org.springframework.cache.annotation.Cacheable;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+@@ -15,12 +17,14 @@ public class ItemService {
+         this.itemRepository = itemRepository;
+     }
+ 
++    @Cacheable(cacheNames = "items", key = "#id")
+     @Transactional(readOnly = true)
+     public Item get(long id) {
+         return itemRepository.findById(id)
+                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Item " + id + " not found"));
+     }
+ 
++    @CacheEvict(cacheNames = "items", key = "#id")
+     @Transactional
+     public Item update(long id, String name, long priceCents) {
+         Item item = get(id);
+diff --git a/src/main/java/com/example/catalog/item/ItemSyncConsumer.java b/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
+index 219360f..2497892 100644
+--- a/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
++++ b/src/main/java/com/example/catalog/item/ItemSyncConsumer.java
+@@ -1,6 +1,7 @@
+ package com.example.catalog.item;
+ 
+ import java.time.Instant;
++import org.springframework.cache.annotation.CacheEvict;
+ import org.springframework.kafka.annotation.KafkaListener;
+ import org.springframework.stereotype.Component;
+ 
+@@ -13,6 +14,7 @@ public class ItemSyncConsumer {
+         this.itemRepository = itemRepository;
+     }
+ 
++    @CacheEvict(cacheNames = "items", key = "#message.itemId()")
+     @KafkaListener(topics = "item-sync")
+     public void onItemSynced(ItemSyncMessage message) {
+         Item item = itemRepository.findById(message.itemId())
+diff --git a/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java b/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
+index a1d07ee..c7552fa 100644
+--- a/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
++++ b/src/main/java/com/example/catalog/item/PriceAdjustmentJob.java
+@@ -1,5 +1,6 @@
+ package com.example.catalog.item;
+ 
++import org.springframework.cache.annotation.CacheEvict;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.scheduling.annotation.Scheduled;
+ import org.springframework.stereotype.Component;
+@@ -13,6 +14,7 @@ public class PriceAdjustmentJob {
+         this.jdbcTemplate = jdbcTemplate;
+     }
+ 
++    @CacheEvict(cacheNames = "items", allEntries = true)
+     @Scheduled(cron = "0 0 3 * * *")
+     public void run() {
+         jdbcTemplate.update("UPDATE item SET price_cents = price_cents * 105 / 100");

@@ -1,0 +1,20 @@
+diff --git a/src/main/kotlin/com/example/catalog/order/OrderCsvExporter.kt b/src/main/kotlin/com/example/catalog/order/OrderCsvExporter.kt
+index 9409864..e4e9c2c 100644
+--- a/src/main/kotlin/com/example/catalog/order/OrderCsvExporter.kt
++++ b/src/main/kotlin/com/example/catalog/order/OrderCsvExporter.kt
+@@ -1,6 +1,5 @@
+ package com.example.catalog.order
+ 
+-import com.example.catalog.common.money.MoneyFormatter
+ import org.springframework.web.bind.annotation.GetMapping
+ import org.springframework.web.bind.annotation.RestController
+ 
+@@ -11,7 +10,7 @@ class OrderCsvExporter(private val orderRepository: OrderRepository) {
+     fun export(): String = buildString {
+         append("id,item_id,quantity,amount_won\n")
+         for (order in orderRepository.findAll()) {
+-            append("${order.id},${order.itemId},${order.quantity},${MoneyFormatter.format(order.amountWon)}\n")
++            append("${order.id},${order.itemId},${order.quantity},${order.amountWon}\n")
+         }
+     }
+ }
