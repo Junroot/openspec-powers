@@ -200,6 +200,13 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     return 0
 
 
+def _private_patterns():
+    items = [("<home dir>", re.escape(str(Path.home())))]
+    items += [(p, re.escape(p)) for p in ("/Users/", "/home/", "/private/", "/tmp/", "/var/folders/")]
+    items.append(("<email>", r"[\w.+-]+@[\w-]+\.[\w.]+"))
+    return [(label, re.compile(pat)) for label, pat in items]
+
+
 def report_runs(args, out=print) -> int:
     """Merge run dirs into summary.md, summary.ko.md and <arm>.runs.jsonl under --out."""
     records, metas, copies = [], [], []
@@ -212,15 +219,25 @@ def report_runs(args, out=print) -> int:
         except (OSError, ValueError) as exc:
             out("report: cannot read %s: %s" % (run_dir.name, exc))
             return 1
+        for earlier, other in zip(metas, args.run_dirs):
+            if earlier.get("arm") == meta.get("arm"):
+                out("report: arm %s appears in two run dirs (%s and %s); pass one run dir per arm" % (
+                    meta.get("arm"), Path(other).name, run_dir.name))
+                return 1
         metas.append(meta)
         copies.append(("%s.runs.jsonl" % meta["arm"], text))
     summary = report_mod.summarize(records)
     verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas))
+    outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en")),
+               ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko"))] + copies
+    for fname, text in outputs:
+        for label, pattern in _private_patterns():
+            if pattern.search(text):
+                out("report: refusing to write: %s matches the private pattern %s (upstream bug; nothing written)" % (fname, label))
+                return 1
     dest = Path(args.out)
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "summary.md").write_text(report_mod.render(summary, verdict_list, metas, "en"), encoding="utf-8")
-    (dest / "summary.ko.md").write_text(report_mod.render(summary, verdict_list, metas, "ko"), encoding="utf-8")
-    for fname, text in copies:
+    for fname, text in outputs:
         (dest / fname).write_text(text, encoding="utf-8")
     out("report: wrote summary.md, summary.ko.md and %d runs files to %s" % (len(copies), dest.name))
     return 0

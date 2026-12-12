@@ -153,6 +153,54 @@ class ReportCommandTests(unittest.TestCase):
             self.assertNotIn(str(Path.home()), text)
             self.assertIsNone(re.search(r"(?<![\w.:])/(?:Users|home|private|tmp|var)/", text), name)
 
+    def _dirs(self, tmp, specs):
+        dirs = []
+        for i, (arm, records) in enumerate(specs):
+            d = tmp / "runs" / ("2026121%dT010203Z-%s" % (i, arm))
+            d.mkdir(parents=True)
+            (d / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+            (d / "meta.json").write_text(json.dumps(meta(arm)))
+            dirs.append(str(d))
+        return dirs
+
+    def _tmp(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
+        return tmp
+
+    def test_duplicate_arm_is_rejected(self):
+        tmp = self._tmp()
+        dirs = self._dirs(tmp, [("plugin", runs("plugin", "e1-design", 1, 2)), ("plugin", runs("plugin", "e1-design", 2, 2))])
+        out, lines = tmp / "o", []
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out)], out=lines.append), 1)
+        msg = "\n".join(lines)
+        self.assertIn("plugin", msg)
+        for d in dirs:
+            self.assertIn(Path(d).name, msg)
+            self.assertNotIn(d, msg)
+        self.assertFalse(out.exists() and list(out.iterdir()))
+
+    def _refused(self, record, pattern_hint):
+        tmp = self._tmp()
+        dirs = self._dirs(tmp, [("plugin", [record])])
+        out, lines = tmp / "o", []
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out)], out=lines.append), 1)
+        self.assertFalse(out.exists() and list(out.iterdir()))
+        msg = "\n".join(lines)
+        self.assertIn("plugin.runs.jsonl", msg)
+        self.assertNotIn(pattern_hint, msg)
+
+    def test_path_in_record_is_refused(self):
+        self._refused(rec("plugin", "e1-design", True, error="boom /Users/someone/x"), "someone")
+
+    def test_email_in_record_is_refused(self):
+        self._refused(rec("plugin", "e1-design", True, error="mail zed@example.com"), "zed@example.com")
+
+    def test_clean_records_pass(self):
+        tmp = self._tmp()
+        dirs = self._dirs(tmp, [("plugin", [rec("plugin", "e1-design", True, error="timeout")])])
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(tmp / "o")], out=lambda m: None), 0)
+
     def test_report_rejects_missing_run_dir(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
