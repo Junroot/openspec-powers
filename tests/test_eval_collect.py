@@ -135,6 +135,16 @@ class RepoAccessTest(unittest.TestCase):
         got = self.trace(("Read", {"file_path": self.FAKE_REPO + "/evaluation/out/openspec-powers/skills/x/SKILL.md"}))
         self.assertEqual(got, [])
 
+    def test_trace_allows_the_staged_plugin_root_itself(self):
+        root = self.FAKE_REPO + "/evaluation/out/openspec-powers"
+        self.assertEqual(self.trace(("Bash", {"command": "P=%s; python3 $P/scripts/osp_cli.py check-design x" % root})), [])
+        self.assertEqual(self.trace(("Bash", {"command": "cd %s; cat templates/design.md" % root})), [])
+        self.assertEqual(self.trace(("Glob", {"pattern": "*.md", "path": root + "/skills/change"})), [])
+        self.assertEqual(self.trace(("Grep", {"pattern": "x", "path": root})), [])
+        self.assertEqual(self.trace(("Bash", {"command": "ls %s-other" % root})), ["Bash evaluation/out/openspec-powers-other"])
+        self.assertEqual(self.trace(("Glob", {"pattern": "*", "path": self.FAKE_REPO + "/evaluation/out"})),
+                         ["Glob evaluation/out", "Glob path outside sandbox"])
+
     def test_trace_flags_marker(self):
         got = self.trace(("Bash", {"command": "cat ../../hidden-tests/foo"}))
         self.assertEqual(got, ["Bash marker hidden-tests"])

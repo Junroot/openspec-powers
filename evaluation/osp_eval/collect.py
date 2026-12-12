@@ -55,8 +55,15 @@ def _climbs(value) -> bool:
     return isinstance(value, str) and (value.startswith("~") or ".." in value.split("/"))
 
 
-def _escapes(tool: str, tool_input: dict, sandbox: Optional[str]) -> bool:
-    """True when a Grep/Glob/LS path, or a Glob/Grep pattern, can reach outside the sandbox."""
+def _inside(path: str, root: str) -> bool:
+    root = _norm(root).rstrip("/")
+    norm = posixpath.normpath(_norm(path))
+    return norm == root or norm.startswith(root + "/")
+
+
+def _escapes(tool: str, tool_input: dict, sandbox: Optional[str], staged: Optional[str] = None) -> bool:
+    """True when a Grep/Glob/LS path, or a Glob/Grep pattern, can reach outside the sandbox (the staged
+    plugin copy, which the plugin's skills point the agent at, counts as inside)."""
     pattern = {"Glob": "pattern", "Grep": "glob"}.get(tool)
     if pattern:
         value = tool_input.get(pattern)
@@ -68,9 +75,7 @@ def _escapes(tool: str, tool_input: dict, sandbox: Optional[str]) -> bool:
     if _climbs(given):
         return True
     if isinstance(given, str) and given.startswith("/") and sandbox:
-        root = _norm(sandbox).rstrip("/")
-        norm = posixpath.normpath(_norm(given))
-        return norm != root and not norm.startswith(root + "/")
+        return not _inside(given, sandbox) and not (staged and _inside(given, staged))
     return False
 
 
@@ -82,12 +87,14 @@ def _flags(tool: str, tool_input, repo: Optional[str], sandbox: Optional[str]) -
         pattern = r"(?<![\w.\-/])" + re.escape(_norm(repo).rstrip("/")) + r"(?:/([^\s\"'\\;|&<>()]*))?(?![\w.\-])"
         for match in re.finditer(pattern, text):
             rest = posixpath.normpath(match.group(1) or ".")
-            if not rest.startswith(_STAGED_PLUGIN) or ".." in rest.split("/"):
+            staged = rest == _STAGED_PLUGIN.rstrip("/") or rest.startswith(_STAGED_PLUGIN)
+            if not staged or ".." in rest.split("/"):
                 flags.append("%s %s" % (tool, rest))
     for marker in _MARKERS:
         if marker in text:
             flags.append("%s marker %s" % (tool, marker))
-    if isinstance(tool_input, dict) and _escapes(tool, tool_input, sandbox):
+    staged_root = _norm(repo).rstrip("/") + "/" + _STAGED_PLUGIN.rstrip("/") if repo else None
+    if isinstance(tool_input, dict) and _escapes(tool, tool_input, sandbox, staged_root):
         flags.append("%s path outside sandbox" % tool)
     return flags
 
