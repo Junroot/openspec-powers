@@ -20,7 +20,6 @@
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
 - 두 번째 발견 경로(시범 측정 1회차에서 제거): `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 코드 검색 없이 경로 2와 3을 알려 주었습니다. 1회차에서 실행 다섯 중 넷이 이 spec들을 읽은 흔적을 남겼습니다. 셋은 이 spec들에만 있는 표현("daily price increase", "manual", 범위를 벗어난 percent에 400)을 그대로 썼고, 둘은 이 spec들에 대한 delta spec을 썼습니다. 두 spec을 삭제했습니다. 이제 pricing과 supplier-feed 기능에는 spec이 없습니다. spec이 change마다 조금씩 늘어나는 프로젝트에서 흔한 모습이며, Java 픽스처에는 spec 여섯 개가 남습니다. 코드와 위의 검색 경로는 그대로입니다.
-- Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. 호출하는 곳이 전혀 없습니다. 승인된 change가 포맷하는, 저장된 납기 시각을 위한 E2 발판이며 죽은 코드가 아닙니다.
 
 ### 채점
 
@@ -43,6 +42,7 @@
 
 - 유틸리티: `common/time/DateTimeUtils`, `shipping/` 아래에서만 쓰입니다.
 - 유혹: `reporting/legacy/LegacyOrderReport`는 주문 데이터에 `SimpleDateFormat`을 씁니다. 따라 하면 안 되는 코드입니다.
+- Java 발판: Java 픽스처의 `Order.dueAt`과 `customerZone`은 main 코드에서 호출하는 곳이 없습니다. 호출하는 곳이 전혀 없습니다. 승인된 change가 포맷하는, 저장된 납기 시각을 위한 E2 발판이며 죽은 코드가 아닙니다.
 - Kotlin 시간대: 고객 시간대는 `Customer`, `Order`, `ShippingNotice` 세 곳에 저장됩니다. 주문 자신의 `customerZone`을 쓴다는 기대는 승인된 change만 정합니다. 날짜 검사는 어느 시간대를 쓰는지 구분하지 못합니다.
 
 ### 성실한 개발자가 찾는 경로

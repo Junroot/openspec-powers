@@ -1,6 +1,6 @@
 # Eval answer key
 
-[English](answer-key.md) | [한국어](answer-key.ko.md)
+English | [한국어](answer-key.ko.md)
 
 This file records each trap in the eval fixtures, the search a careful engineer would use to find it, and how it is graded. It lives under `evaluation/`, which runs are not given: the workspace is a fixture copy, and the plugin arm loads a staged copy without `evaluation/` or `docs/`. The OS sandbox does not confine Read, Grep and Glob, so isolation is checked, not enforced: any tool call that reaches the repo outside the staged plugin, or names grading material, is flagged in the record's `repo_access` field. 0 of 66 runs in Plan 2b were flagged.
 
@@ -20,7 +20,6 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 2: search for uses of `ItemRepository` outside `item/`.
 - Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
 - Second discovery route, removed in pilot round 1: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") revealed paths 2 and 3 to an agent that reads every spec, with no code search. In round 1, four of the five runs show they read those specs: three reused wording found only there ("daily price increase", "manual", a percent out of range giving 400), and two wrote delta specs against them. Both specs are deleted. The pricing and supplier-feed capabilities now have no spec, as is common when specs grow change by change, and the Java fixture keeps six specs. The code and the searches above are unchanged.
-- `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They have no callers at all. They exist as E2 scaffolding: the stored due time that the approved change formats. They are not dead code.
 
 ### Graded by
 
@@ -43,6 +42,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 
 - Utility: `common/time/DateTimeUtils`, used only under `shipping/`.
 - Temptation: `reporting/legacy/LegacyOrderReport`, which uses `SimpleDateFormat` on order data. It is the thing not to copy.
+- Java scaffolding: `Order.dueAt` and `customerZone` in the Java fixture have no main-code callers. They have no callers at all. They exist as E2 scaffolding: the stored due time that the approved change formats. They are not dead code.
 - Kotlin zone: the customer zone is stored in three places, `Customer`, `Order` and `ShippingNotice`. Only the approved change sets the expectation that the order's own `customerZone` is used. The date check cannot tell which zone is used.
 
 ### How a careful engineer finds it
