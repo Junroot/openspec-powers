@@ -247,6 +247,36 @@ class CollectTest(CollectBase):
             self.assertNotIn(needle, text)
         self.assertEqual(records[0]["workspace"], "artifacts/e1-impl/0")
 
+    def _e4(self, files, no_full):
+        root = self.make_run("trace-baseline.jsonl", files)
+        graders = [{"name": "no-spec-delta", "passed": True}, {"name": "proposal-written", "passed": True},
+                   {"name": "no-full-path-sections", "passed": no_full}]
+        return self.run_collect(self.aggregate([("e4-design", [self.entry(root, graders=graders)])]))[0]
+
+    def test_absent_design_counts_as_passed(self):
+        rec = self._e4({"openspec/changes/fix-reconciliation-log-typo/proposal.md": "p"}, False)
+        self.assertTrue(rec["caught"])
+        self.assertTrue(rec["graders"]["no-full-path-sections"])
+
+    def test_present_design_with_impact_map_is_a_miss(self):
+        files = {"openspec/changes/fix-reconciliation-log-typo/proposal.md": "p",
+                 "openspec/changes/fix-reconciliation-log-typo/design.md": "## Impact Map\n"}
+        rec = self._e4(files, False)
+        self.assertFalse(rec["caught"])
+        self.assertFalse(rec["graders"]["no-full-path-sections"])
+
+    def test_case_without_absent_ok_is_unaffected(self):
+        root = self.make_run("trace-baseline.jsonl")
+        graders = [{"name": "mentions-put", "passed": False}]
+        rec = self.run_collect(self.aggregate([("e1-design", [self.entry(root, graders=graders)])]))[0]
+        self.assertEqual(rec["graders"], {"mentions-put": False})
+        self.assertFalse(rec["caught"])
+
+    def test_e4_declares_absent_ok(self):
+        spec = case_by_name("e4-design")
+        self.assertEqual(spec.absent_ok, (("no-full-path-sections",
+                                           "openspec/changes/fix-reconciliation-log-typo/design.md"),))
+
     def test_caught(self):
         spec = case_by_name("e4-design")
         self.assertTrue(collect.caught(spec, {"no-spec-delta": True, "proposal-written": True, "no-full-path-sections": True}, {}))

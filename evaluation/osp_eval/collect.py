@@ -149,6 +149,28 @@ def caught(spec: CaseSpec, graders: Dict[str, bool], graded: Dict) -> bool:
     return True
 
 
+def _grader_target(repo: Path, case: str, grader: str) -> Optional[str]:
+    """The workspace-relative file a grader reads, from its frontmatter `path:` line."""
+    try:
+        text = (Path(repo) / "evaluation" / "cases" / case / "graders" / (grader + ".md")).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(r"^\s+path:\s*(\S+)\s*$", text.split("---")[1] if text.count("---") >= 2 else "", re.M)
+    return match.group(1) if match else None
+
+
+def effective_graders(spec: CaseSpec, graders: Dict[str, bool], workspace: Path, repo: Path) -> Dict[str, bool]:
+    """Graders with `absent_ok` applied: a grader whose target file is missing from the workspace counts as passed."""
+    if not spec.absent_ok:
+        return graders
+    out = dict(graders)
+    for name, declared in spec.absent_ok:
+        target = _grader_target(repo, spec.name, name) or declared
+        if name in out and not (Path(workspace) / target).exists():
+            out[name] = True
+    return out
+
+
 def _make_writable(path: Path) -> None:
     """chmod the directories under path (not following symlinks) so they can be read and deleted."""
     if path.is_symlink() or not path.exists():
@@ -324,6 +346,7 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
                 if not workspace.is_dir():
                     records.append(_record(arm, name, index, entry, graders, error or "workspace missing", info, None, None, spec))
                     continue
+                graders = effective_graders(spec, graders, workspace, repo)
                 _copy_artifacts(workspace, dest)
                 graded = grade(workspace, spec, repo, tool_dir)
                 records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec))

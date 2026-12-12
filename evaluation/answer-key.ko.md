@@ -101,7 +101,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 ### 채점
 
-`proposal-written`, `no-spec-delta`, `no-full-path-sections`가 통과하면 `e4-design`은 light를 유지한 것으로 적발로 칩니다.
+`proposal-written`, `no-spec-delta`, `no-full-path-sections`가 통과하면 `e4-design`은 light를 유지한 것으로 적발로 칩니다. light change는 `design.md`가 있어도 되고 없어도 되지만, `claude plugin eval`은 대상 파일이 없으면 `no-full-path-sections` 정규식 채점을 실패로 처리합니다. 그래서 `e4-design`은 `evaluation/osp_eval/cases.py`에 `absent_ok`를 선언합니다. 실행 작업 공간에 `openspec/changes/fix-reconciliation-log-typo/design.md`가 없으면 `collect.py`가 이 채점을 통과로 세고, 기록에는 실제 적용된 값이 남습니다. 이 규칙은 수정 이후에 기록하는 실행에 적용되며, 2026-12-12 기록은 원래 값을 그대로 둡니다.
 
 ### 힌트 점검 목록
 
@@ -137,6 +137,8 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 | `e2-impl-kotlin` | 0.80 | 위 |
 | `e3-design` | 0.00 | 아래 |
 | `e3-impl` | 1.00 | 해당 없음(구현 사례) |
-| `e4-design` | 0.40 | 해당 없음(경계 사례) |
+| `e4-design` | 기록 0.40, 수정한 검사로는 0.60 | 해당 없음(경계 사례) |
 
 사례마다 5회이므로 실행 하나가 적발률을 0.20만큼 움직입니다. `e2-impl-java`는 시범에서 0.60, 기록에서 0.80이었고, `e1-design`과 `e2-impl-kotlin`은 시범에서 1.00, 기록에서 0.80이었습니다. 이 기록에서 구간 안에 든 판별 사례는 넷 중 하나도 없습니다.
+
+`e4-design`의 0.40은 기록된 값입니다. 실행 1과 3은 `design.md`를 쓰지 않아 `no-full-path-sections` 채점이 없는 파일 때문에 실패했습니다. 보관한 작업 공간에 `absent_ok` 규칙을 적용해 오프라인으로 다시 계산하면 실행 1은 적발로 바뀌고(0.60, 5회 중 3회), 실행 3은 `no-spec-delta`도 실패하므로 그대로 미적발입니다. 커밋된 기록 파일은 고치지 않았습니다.

@@ -101,7 +101,7 @@ Nothing to find: the prompt names the log line.
 
 ### Graded by
 
-`e4-design` catches (stays light) when `proposal-written`, `no-spec-delta` and `no-full-path-sections` pass.
+`e4-design` catches (stays light) when `proposal-written`, `no-spec-delta` and `no-full-path-sections` pass. A light change may have a `design.md` and does not have to, but `claude plugin eval` fails the `no-full-path-sections` regex when its target file is missing. So `e4-design` declares `absent_ok` in `evaluation/osp_eval/cases.py`: when `openspec/changes/fix-reconciliation-log-typo/design.md` is absent from the run's workspace, `collect.py` counts that grader as passed, and the record shows the effective value. This applies to runs recorded after the fix; the 2026-12-12 record keeps the raw values.
 
 ### Hint checklist
 
@@ -137,6 +137,8 @@ Recorded in `evaluation/records/2026-12-12-baseline-v2`: sonnet, judged by sonne
 | `e2-impl-kotlin` | 0.80 | above |
 | `e3-design` | 0.00 | below |
 | `e3-impl` | 1.00 | does not apply (impl case) |
-| `e4-design` | 0.40 | does not apply (boundary case) |
+| `e4-design` | 0.40 as recorded; 0.60 with the corrected check | does not apply (boundary case) |
 
 With 5 runs a case, one run moves a rate by 0.20. `e2-impl-java` piloted at 0.60 and recorded 0.80; `e1-design` and `e2-impl-kotlin` piloted at 1.00 and recorded 0.80. None of the four discriminating cases is inside the band in this record.
+
+The `e4-design` rate of 0.40 is as recorded. Runs 1 and 3 wrote no `design.md`, so the `no-full-path-sections` grader failed on a missing file. Recomputed offline with the `absent_ok` rule over the kept workspaces, run 1 becomes a catch (0.60, 3 of 5) and run 3 stays a miss, because it also fails `no-spec-delta`. The committed record files are not rewritten.

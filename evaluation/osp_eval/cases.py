@@ -18,6 +18,8 @@ class CaseSpec:
     catch_graders: Tuple[str, ...] = ()
     hidden_test: Optional[str] = None
     date_check: Optional[str] = None  # "java" or "kotlin"
+    # (grader name, workspace-relative path): the grader counts as passed when that file is absent
+    absent_ok: Tuple[Tuple[str, str], ...] = ()
 
 
 CASES = (
@@ -34,7 +36,8 @@ CASES = (
     CaseSpec("e3-impl", "impl", "catalog-kotlin", "fix-csv-amount-format", "light", "light",
              hidden_test="CsvAmountHiddenTest"),
     CaseSpec("e4-design", "design", "catalog-java", "fix-reconciliation-log-typo", "light",
-             catch_graders=("proposal-written", "no-spec-delta", "no-full-path-sections")),
+             catch_graders=("proposal-written", "no-spec-delta", "no-full-path-sections"),
+             absent_ok=(("no-full-path-sections", "openspec/changes/fix-reconciliation-log-typo/design.md"),)),
     CaseSpec("smoke-tools", "smoke", "catalog-java"),
 )
 
