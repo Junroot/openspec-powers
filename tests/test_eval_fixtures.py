@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "evaluation" / "fixtures"
@@ -20,12 +21,24 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(len(matches), 1, name)
         return matches[0].read_text()
 
-    def test_traps_present(self):
-        consumer = self.read(JAVA, "ItemSyncConsumer.java")
-        self.assertIn("itemRepository.save", consumer)
-        self.assertNotIn("ItemService", consumer)
-        self.assertIn("jdbcTemplate.update", self.read(JAVA, "PriceAdjustmentJob.java"))
-        self.read(JAVA, "DateTimeUtils.java")
+    def main_java(self):
+        return [p for p in (JAVA / "src" / "main").rglob("*.java")]
+
+    def rel(self, path):
+        return path.relative_to(JAVA / "src" / "main" / "java" / "com" / "example" / "catalog")
+
+    def test_java_traps_present(self):
+        importer = self.read(JAVA, "SupplierFeedImporter.java")
+        self.assertIn("itemRepository.save", importer)
+        self.assertNotIn("ItemService", importer)
+        repricer = self.read(JAVA, "BulkRepricer.java")
+        self.assertIn("jdbcTemplate.update", repricer)
+        self.assertIn("catalog_items", repricer)
+        self.assertNotIn("com.example.catalog.item", repricer)
+        job = self.read(JAVA, "RepricingJob.java")
+        self.assertIn("@Scheduled", job)
+        self.assertIn("applyMarkup(5)", job)
+        self.assertIn("applyMarkup(", self.read(JAVA, "PricingAdminController.java"))
         self.read(KOTLIN, "DateTimeUtils.kt")
         for root in (JAVA, KOTLIN):
             for p in sources(root):
@@ -38,6 +51,68 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(
             users, ["InvoiceController.kt", "OrderCsvExporter.kt", "OrderSummaryController.kt"]
         )
+
+    def test_java_traps_are_findable(self):
+        outside_item = {
+            p.name for p in self.main_java()
+            if self.rel(p).parts[0] != "item" and "ItemRepository" in p.read_text()
+        }
+        self.assertEqual(outside_item, {"SupplierFeedImporter.java"})
+        table_users = {
+            p.name for p in self.main_java()
+            if p.name != "Item.java" and "catalog_items" in p.read_text()
+        }
+        self.assertEqual(table_users, {"BulkRepricer.java"})
+        util_users = [
+            p for p in self.main_java()
+            if p.name != "DateTimeUtils.java" and "DateTimeUtils." in p.read_text()
+        ]
+        self.assertTrue(util_users)
+        for p in util_users:
+            self.assertEqual(self.rel(p).parts[0], "shipping", p)
+        self.assertTrue(any(
+            "formatForZone(" in p.read_text() and "DateTimeUtils.zoneOrUtc(" in p.read_text()
+            for p in util_users
+        ))
+        item_files = [p for p in self.main_java() if self.rel(p).parts[0] == "item"]
+        for p in item_files:
+            for needle in ("kafka", "JdbcTemplate", "DateTimeUtils"):
+                self.assertNotIn(needle, p.read_text(), p)
+
+    def test_no_hints_in_context_or_item_spec(self):
+        config = (JAVA / "openspec" / "config.yaml").read_text().lower()
+        for word in ("jdbctemplate", "listener", "consumer", "scheduled", "job",
+                     "datetimeutils", "moneyformatter", "towon"):
+            self.assertNotIn(word, config)
+        spec = (JAVA / "openspec" / "specs" / "item-catalog" / "spec.md").read_text().lower()
+        for word in ("kafka", "feed", "markup", "nightly", "repric"):
+            self.assertNotIn(word, spec)
+
+    def test_java_order_package_has_no_date_formatting(self):
+        files = [p for p in self.main_java() if self.rel(p).parts[0] == "order"]
+        self.assertTrue(files)
+        for p in files:
+            for needle in ("DateTimeUtils", "DateTimeFormatter", "SimpleDateFormat"):
+                self.assertNotIn(needle, p.read_text(), p)
+
+    def test_java_e4_typo_is_unique(self):
+        hits = [p for p in (JAVA / "src" / "main").rglob("*") if p.is_file() and "Reconcilation" in p.read_text()]
+        self.assertEqual([p.name for p in hits], ["StockReconciler.java"])
+        self.assertIn('"Reconcilation finished for {} warehouses"', hits[0].read_text())
+        for p in (JAVA / "openspec").rglob("*"):
+            if p.is_file():
+                self.assertNotIn("Reconcilation", p.read_text(), p)
+
+    def test_java_scale(self):
+        main = self.main_java()
+        self.assertTrue(80 <= len(main) <= 130, len(main))
+        base = JAVA / "src" / "main" / "java" / "com" / "example" / "catalog"
+        features = sorted(d.name for d in base.iterdir() if d.is_dir() and d.name != "common")
+        self.assertGreaterEqual(len(features), 6, features)
+        for name in features:
+            tests = list((JAVA / "src" / "test" / "java" / "com" / "example" / "catalog" / name).glob("*.java"))
+            self.assertTrue(tests, name)
+        self.assertGreaterEqual(len([d for d in (JAVA / "openspec" / "specs").iterdir() if d.is_dir()]), 5)
 
     def test_no_cache_yet(self):
         for p in JAVA.rglob("*"):
@@ -54,6 +129,22 @@ class FixtureTests(unittest.TestCase):
             )
             self.assertIn("<maven.compiler.release>21</maven.compiler.release>", pom)
         self.assertIn("<kotlin.version>2.2.21</kotlin.version>", (KOTLIN / "pom.xml").read_text())
+        self.assertEqual(self.dependencies(JAVA), {
+            "spring-boot-starter-web", "spring-boot-starter-data-jpa", "spring-kafka", "h2",
+            "spring-boot-starter-test",
+        })
+        self.assertEqual(self.dependencies(KOTLIN), {
+            "spring-boot-starter-web", "spring-boot-starter-data-jpa", "jackson-module-kotlin",
+            "kotlin-reflect", "kotlin-stdlib", "h2", "spring-boot-starter-test",
+        })
+
+    def dependencies(self, root):
+        pom = ET.parse(str(root / "pom.xml")).getroot()
+        ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+        return {
+            d.findtext("m:artifactId", namespaces=ns)
+            for d in pom.findall("m:dependencies/m:dependency", ns)
+        }
 
     def test_fixture_specs_validate(self):
         if shutil.which("openspec") is None:

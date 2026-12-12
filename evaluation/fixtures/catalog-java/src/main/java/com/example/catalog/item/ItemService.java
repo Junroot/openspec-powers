@@ -1,10 +1,9 @@
 package com.example.catalog.item;
 
+import com.example.catalog.common.web.NotFoundException;
 import java.time.Instant;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ItemService {
@@ -16,15 +15,18 @@ public class ItemService {
     }
 
     @Transactional(readOnly = true)
-    public Item get(long id) {
-        return itemRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Item " + id + " not found"));
+    public ItemResponse get(long id) {
+        return ItemResponse.from(find(id));
     }
 
     @Transactional
-    public Item update(long id, String name, long priceCents) {
-        Item item = get(id);
+    public ItemResponse update(long id, String name, long priceCents) {
+        Item item = find(id);
         item.change(name, priceCents, Instant.now());
-        return itemRepository.save(item);
+        return ItemResponse.from(itemRepository.save(item));
+    }
+
+    private Item find(long id) {
+        return itemRepository.findById(id).orElseThrow(() -> new NotFoundException("Item", id));
     }
 }

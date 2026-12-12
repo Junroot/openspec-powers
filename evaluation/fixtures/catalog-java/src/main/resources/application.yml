@@ -10,5 +10,5 @@ spring:
       group-id: catalog
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
-        spring.json.trusted.packages: com.example.catalog.item
-        spring.json.value.default.type: com.example.catalog.item.ItemSyncMessage
+        spring.json.trusted.packages: com.example.catalog.integration.feed
+        spring.json.value.default.type: com.example.catalog.integration.feed.SupplierFeedRecord

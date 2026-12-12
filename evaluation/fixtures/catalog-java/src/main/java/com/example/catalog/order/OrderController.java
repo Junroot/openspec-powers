@@ -1,12 +1,10 @@
 package com.example.catalog.order;
 
-import com.example.catalog.common.time.DateTimeUtils;
-import org.springframework.http.HttpStatus;
+import com.example.catalog.common.web.NotFoundException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/orders")
@@ -22,7 +20,7 @@ public class OrderController {
     public OrderResponse get(@PathVariable long id) {
         return orderRepository.findById(id)
                 .map(this::toResponse)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order " + id + " not found"));
+                .orElseThrow(() -> new NotFoundException("Order", id));
     }
 
     private OrderResponse toResponse(Order order) {
@@ -31,6 +29,6 @@ public class OrderController {
                 order.getItemId(),
                 order.getQuantity(),
                 order.getAmountWon(),
-                DateTimeUtils.formatForZone(order.getCreatedAt(), DateTimeUtils.zoneOrUtc(order.getCustomerZone())));
+                order.getCreatedAt());
     }
 }

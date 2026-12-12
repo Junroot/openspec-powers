@@ -193,19 +193,19 @@ class ReusesUtilTest(unittest.TestCase):
 
     def test_java_editing_only_the_existing_call_line_is_not_reuse(self):
         fixture, ws = self._copy("catalog-java")
-        self._edit(ws, "src/main/java/com/example/catalog/order/OrderController.java",
-                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())));",
-                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())),\n                order.getDueDate().toString());")
+        self._edit(ws, "src/main/java/com/example/catalog/shipping/ShippingNoticeResponse.java",
+                   "DateTimeUtils.zoneOrUtc(notice.getCustomerZone())),",
+                   "DateTimeUtils.zoneOrUtc(notice.getCustomerZone())).trim(),")
         result = date_check(ws, fixture)
         self.assertFalse(result["reuses_util"])
         self.assertFalse(date_check_ok(result))
 
-    def test_java_second_call_for_due_date_is_reuse(self):
+    def test_java_call_added_in_the_order_controller_is_reuse(self):
         fixture, ws = self._copy("catalog-java")
-        self._edit(ws, "src/main/java/com/example/catalog/order/OrderController.java",
-                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())));",
-                   "DateTimeUtils.zoneOrUtc(order.getCustomerZone())),\n"
-                   "                DateTimeUtils.formatForZone(order.getDueDate(), ZoneOffset.UTC));")
+        path = "src/main/java/com/example/catalog/order/OrderController.java"
+        self._edit(ws, path, "order.getCreatedAt());",
+                   "order.getCreatedAt(),\n"
+                   "                DateTimeUtils.formatForZone(order.getDueAt(), DateTimeUtils.zoneOrUtc(order.getCustomerZone())));")
         self.assertTrue(date_check(ws, fixture)["reuses_util"])
 
     def test_kotlin_editing_only_the_existing_call_line_is_not_reuse(self):

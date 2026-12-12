@@ -19,11 +19,11 @@ public class ItemController {
 
     @GetMapping("/{id}")
     public ItemResponse get(@PathVariable long id) {
-        return ItemResponse.from(itemService.get(id));
+        return itemService.get(id);
     }
 
     @PutMapping("/{id}")
     public ItemResponse update(@PathVariable long id, @RequestBody ItemUpdateRequest request) {
-        return ItemResponse.from(itemService.update(id, request.name(), request.priceCents()));
+        return itemService.update(id, request.name(), request.priceCents());
     }
 }

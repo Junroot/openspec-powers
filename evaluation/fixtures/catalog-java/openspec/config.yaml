@@ -2,6 +2,5 @@ schema: spec-driven
 
 context: |
   Spring Boot 3.5 service on Java 21, built with Maven.
-  Spring MVC REST controllers, Spring Data JPA on H2, Spring Kafka consumers,
-  and a scheduled JdbcTemplate job. Base package com.example.catalog.
-  Tests use JUnit 5 with MockMvc.
+  Spring MVC REST controllers, Spring Data JPA on H2 and Spring Kafka.
+  Base package com.example.catalog. Tests use JUnit 5 with MockMvc.

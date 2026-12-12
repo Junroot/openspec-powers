@@ -1,18 +1,21 @@
 package com.example.catalog.item;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
 @Entity
-@Table(name = "item")
+@Table(name = "catalog_items")
 public class Item {
 
     @Id
     private Long id;
     private String name;
+    @Column(name = "price_cents")
     private long priceCents;
+    @Column(name = "updated_at")
     private Instant updatedAt;
 
     protected Item() {

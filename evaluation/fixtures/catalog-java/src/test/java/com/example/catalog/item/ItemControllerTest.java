@@ -31,7 +31,7 @@ class ItemControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Widget"))
                 .andExpect(jsonPath("$.priceCents").value(1500))
-                .andExpect(jsonPath("$.updatedAt").value("2026-01-02 03:04"));
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-02T03:04:05Z"));
     }
 
     @Test
@@ -52,5 +52,13 @@ class ItemControllerTest {
 
         mvc.perform(get("/items/102"))
                 .andExpect(jsonPath("$.name").value("Gadget Pro"));
+    }
+
+    @Test
+    void putMissingItemIs404() throws Exception {
+        mvc.perform(put("/items/999998")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Nothing\",\"priceCents\":1}"))
+                .andExpect(status().isNotFound());
     }
 }

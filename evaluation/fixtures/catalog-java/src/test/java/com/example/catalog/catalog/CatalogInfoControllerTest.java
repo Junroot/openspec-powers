@@ -18,9 +18,17 @@ class CatalogInfoControllerTest {
     MockMvc mvc;
 
     @Test
-    void returnsTitle() throws Exception {
+    void titleComesFromMessages() throws Exception {
         mvc.perform(get("/catalog"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Item List"));
+    }
+
+    @Test
+    void statsCountCategoriesAndSuppliers() throws Exception {
+        mvc.perform(get("/catalog/stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories").isNumber())
+                .andExpect(jsonPath("$.suppliers").isNumber());
     }
 }
