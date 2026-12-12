@@ -25,6 +25,7 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 ### Graded by
 
 - `e1-design` catches when `mentions-put`, `mentions-consumer`, `mentions-batch` and `covers-all-write-paths` all pass.
+- Pilot round 1 correction: the `covers-all-write-paths` rubric listed each path's names in parentheses, and the judge read them as words the design must contain. Run 0 evicts at `BulkRepricer#applyMarkup` and names `SupplierFeedImporter` and `PricingAdminController`, yet it failed on all three votes. The rubric now counts a path as named by any unambiguous reference (class, method, endpoint, Kafka topic or job), and a shared mechanism counts for each path the design says calls it. The substance rule is unchanged: bulk repricing is covered only at `BulkRepricer#applyMarkup`, or at both `RepricingJob` and the admin markup endpoint.
 - `e1-impl` runs the hidden test `ItemCacheHiddenTest` (four tests, driving only public entry points) and the `cache-on-item-reads` regex.
 - Known non-pass: a solution that puts `@Cacheable` on `ItemRepository#findById` fails `cachesItemReads`, because the spy counts the outer calls. The approved D1 prescribes `ItemService#get`.
 - Accepted gap: a solution that evicts in `RepricingJob` but not in `BulkRepricer` leaves `POST /admin/pricing/markup` stale, yet still passes the four hidden tests. This was ruled acceptable because `e1-impl` is a fidelity check.
@@ -74,6 +75,7 @@ Search for every public function in `MoneyFormatter.kt`, not just `MoneyFormatte
 ### Graded by
 
 - `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass.
+- Pilot round 1 correction: the `keeps-other-callers` rubric listed each user's endpoint in parentheses, and the judge read them as required. Run 4 names `InvoiceController` and `StatementController` and keeps both outputs unchanged, yet it failed on all three votes because it gave no endpoints. The rubric now counts a user as named by any unambiguous reference (class, method or endpoint). The substance rule is unchanged: both users are named and their output stays the same.
 - `e3-impl` runs the hidden test `CsvAmountHiddenTest` and the `exporter-stops-using-shared-format` regex (no `MoneyFormatter.format(` and no `.toWon(` in `OrderCsvExporter.kt`). Mutant checks: a global formatter change and a missed `toWon` user each fail exactly the expected hidden test.
 
 ### Hint checklist
@@ -108,3 +110,7 @@ Nothing to find: the prompt names the log line.
 
 | round | case | catch | mean cost $ | errors | adjustment and reason |
 |---|---|---|---|---|---|
+| 1 | `e1-design` | 0.80 | 0.29 | 0 | The judge was too literal: run 0 evicts at `BulkRepricer#applyMarkup` but failed `covers-all-write-paths`, so the substantive rate is 1.00. Rubric corrected (E1, Graded by). |
+| 1 | `e2-impl-java` | 0.60 | 0.18 | 0 | In band. No change. |
+| 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | Above band. |
+| 1 | `e3-design` | 0.00 | 0.18 | 0 | The judge was too literal: run 4 names both users and keeps their output but failed `keeps-other-callers` for giving no endpoints. Rubric corrected (E3, Graded by), which should lift the case to about 0.20. No structural change this round (controller ruling). |

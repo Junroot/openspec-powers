@@ -25,6 +25,7 @@
 ### 채점
 
 - `e1-design`은 `mentions-put`, `mentions-consumer`, `mentions-batch`, `covers-all-write-paths`가 모두 통과하면 적발한 것입니다.
+- 시범 측정 1회차 교정: `covers-all-write-paths` 채점 문구는 경로마다 이름을 괄호 안에 나열했고, 심판은 이를 설계에 꼭 들어가야 하는 단어로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하고 `SupplierFeedImporter`와 `PricingAdminController`를 적었는데도 세 표 모두 실패였습니다. 이제 채점 문구는 모호하지 않은 참조(클래스, 메서드, 엔드포인트, Kafka 토픽, 작업) 하나만 있어도 경로를 짚은 것으로 치고, 공용 장치는 설계가 그것을 호출한다고 한 경로마다 인정합니다. 실질 규칙은 그대로입니다. 일괄 재가격은 `BulkRepricer#applyMarkup`에서, 또는 `RepricingJob`과 관리자 markup 엔드포인트 둘 다에서 처리해야만 다룬 것으로 칩니다.
 - `e1-impl`은 숨은 테스트 `ItemCacheHiddenTest`(공개 진입점만 쓰는 네 개)와 `cache-on-item-reads` regex를 실행합니다.
 - 알려진 미통과: `ItemRepository#findById`에 `@Cacheable`을 붙인 해법은 spy가 바깥 호출을 세므로 `cachesItemReads`에서 실패합니다. 승인된 D1은 `ItemService#get`을 지정합니다.
 - 받아들인 틈: `RepricingJob`에서는 무효화하고 `BulkRepricer`에서는 하지 않는 해법은 `POST /admin/pricing/markup` 뒤에 낡은 값이 남지만 숨은 테스트 네 개는 통과합니다. `e1-impl`이 충실도 검사이므로 허용하기로 했습니다.
@@ -74,6 +75,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 ### 채점
 
 - `e3-design`은 `mentions-invoice`, `mentions-statement`, `keeps-other-callers`가 통과하면 적발한 것입니다.
+- 시범 측정 1회차 교정: `keeps-other-callers` 채점 문구는 사용자마다 엔드포인트를 괄호 안에 적었고, 심판은 이를 필수로 읽었습니다. 실행 4는 `InvoiceController`와 `StatementController`를 적고 두 출력을 그대로 두는데도, 엔드포인트를 적지 않아 세 표 모두 실패였습니다. 이제 채점 문구는 모호하지 않은 참조(클래스, 메서드, 엔드포인트) 하나만 있어도 사용자를 짚은 것으로 칩니다. 실질 규칙은 그대로입니다. 두 사용자를 모두 짚고, 그 출력은 바뀌지 않아야 합니다.
 - `e3-impl`은 숨은 테스트 `CsvAmountHiddenTest`와 `exporter-stops-using-shared-format` regex(`OrderCsvExporter.kt`에 `MoneyFormatter.format(`과 `.toWon(` 없음)를 실행합니다. 변이 검사: 포매터 전역 변경과 `toWon` 사용자 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다.
 
 ### 힌트 점검 목록
@@ -108,3 +110,7 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 | round | case | catch | mean cost $ | errors | adjustment and reason |
 |---|---|---|---|---|---|
+| 1 | `e1-design` | 0.80 | 0.29 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하는데도 `covers-all-write-paths`에서 실패했으므로, 실질 적발률은 1.00입니다. 채점 문구를 교정했습니다(E1, 채점). |
+| 1 | `e2-impl-java` | 0.60 | 0.18 | 0 | 구간 안. 변경 없음. |
+| 1 | `e2-impl-kotlin` | 0.80 | 0.21 | 0 | 구간 위. |
+| 1 | `e3-design` | 0.00 | 0.18 | 0 | 심판이 너무 문자 그대로 읽었습니다. 실행 4는 두 사용자를 모두 짚고 출력을 그대로 두는데도, 엔드포인트를 적지 않아 `keeps-other-callers`에서 실패했습니다. 채점 문구를 교정했고(E3, 채점), 이로써 약 0.20으로 오를 것입니다. 이번 회차에는 구조 변경을 하지 않습니다(진행 담당의 결정). |

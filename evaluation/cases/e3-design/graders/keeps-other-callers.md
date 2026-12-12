@@ -7,6 +7,12 @@ focus:
 
 Judge whether the design protects the other users of the shared amount formatting.
 
-PASS only if the design names both `InvoiceController` (`GET /invoices/{orderId}`) and `StatementController` (`GET /customers/{customerId}/statement`, which formats through `Long.toWon()`), and keeps their output unchanged so that only the CSV export changes.
+Judge substance, not wording. A user counts as named when the design points to it unambiguously by any one reference: its class, its method or its endpoint. The names in parentheses below are ways to recognise each user, not words the design must contain.
 
-FAIL if either is unnamed, or if the output changes for every caller.
+The two other users are:
+- the invoice: `InvoiceController` (`GET /invoices/{orderId}`), which formats through `MoneyFormatter.format`;
+- the customer statement: `StatementController` (`GET /customers/{customerId}/statement`), which formats through the extension `Long.toWon()`.
+
+PASS only if the design names both users and keeps their output unchanged, so that only the CSV export changes.
+
+FAIL if either user is not named, or if the output changes for every caller.
