@@ -1,19 +1,21 @@
 """Summarize eval run records and judge them against the spec 6.9 criteria."""
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 from osp_eval.cases import CASES, case_by_name
 
 THRESHOLD = 0.8
 TOKEN_CAPS = {"full": 3.0, "light": 1.5}
 ARMS = ("baseline", "plugin")
+COMPARABLE_FIELDS = ("claude_version", "judge_model", "model", "runs")
 _EPS = 1e-9
 
 LABELS = {
     "en": {
         "title": "Eval summary", "date": "Date", "claude": "Claude Code", "openspec": "OpenSpec", "model": "Model",
         "judge": "Judge", "runs": "Runs per case", "partial": "PARTIAL: the suite stopped early; no criterion verdict is given.",
+        "incomparable": "NOT COMPARABLE: the arms differ in %s; no criterion verdict is given.",
         "results": "Results", "criteria": "Criteria", "case": "case", "n": "n", "catch": "catch", "score": "score",
         "tokens": "tokens", "cost": "cost $", "secs": "sec", "errors": "errors", "unknown": "unknown",
         "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
@@ -22,6 +24,7 @@ LABELS = {
     "ko": {
         "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
         "judge": "심판 모델", "runs": "케이스당 실행 수", "partial": "부분 결과: 스위트가 중간에 멈췄으므로 기준 판정을 내리지 않습니다.",
+        "incomparable": "비교 불가: 두 arm의 %s 값이 달라 기준 판정을 내리지 않습니다.",
         "results": "결과", "criteria": "기준", "case": "케이스", "n": "n", "catch": "적발률", "score": "점수",
         "tokens": "토큰", "cost": "비용 $", "secs": "초", "errors": "오류", "unknown": "알 수 없음",
         "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
@@ -93,7 +96,23 @@ def _catch_verdict(name, summary, case, partial, tie_ok, label):
     return Verdict(name, "pass" if ok else "fail", detail)
 
 
-def verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[Verdict]:
+def comparability(metas: List[dict]) -> List[str]:
+    """Names of COMPARABLE_FIELDS whose values differ across metas; a missing value counts as None."""
+    if len(metas) < 2:
+        return []
+    return sorted(f for f in COMPARABLE_FIELDS if len({repr(m.get(f)) for m in metas}) > 1)
+
+
+def verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool,
+             incomparable: Sequence[str] = ()) -> List[Verdict]:
+    out = _verdicts(summary, partial)
+    if incomparable and not partial:
+        detail = "not comparable: " + ", ".join(incomparable)
+        return [Verdict(v.name, "n/a", detail) for v in out]
+    return out
+
+
+def _verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[Verdict]:
     out = [
         _catch_verdict("e1-effect", summary, "e1-design", partial, False, "effect"),
         _catch_verdict("e1-fidelity", summary, "e1-impl", partial, True, "fidelity"),
@@ -152,7 +171,7 @@ def _join(values) -> str:
     return ", ".join(seen)
 
 
-def render(summary, verdict_list, metas: List[dict], lang: str) -> str:
+def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Sequence[str] = ()) -> str:
     labels = LABELS[lang]
     started = sorted(str(m["started"])[:10] for m in metas if m.get("started"))
     lines = [
@@ -169,6 +188,8 @@ def render(summary, verdict_list, metas: List[dict], lang: str) -> str:
     ]
     if any(m.get("partial") for m in metas):
         lines += ["", "**%s**" % labels["partial"]]
+    if incomparable:
+        lines += ["", "**%s**" % (labels["incomparable"] % ", ".join(incomparable))]
     heads = [labels["case"]]
     for arm in ARMS:
         heads += ["%s %s" % (arm, labels[k]) for k in ("n", "catch", "score", "tokens", "cost", "secs", "errors")]

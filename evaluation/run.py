@@ -11,6 +11,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -211,29 +212,54 @@ def _private_patterns():
     return [(label, re.compile(pat)) for label, pat in items]
 
 
+def read_run_dir(path: Path) -> List[Tuple[dict, str]]:
+    """Read a run dir (meta.json, runs.jsonl) or a record dir (<arm>.meta.json, <arm>.runs.jsonl) as (meta, runs text) pairs."""
+    path = Path(path)
+    if (path / "meta.json").is_file():
+        meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+        return [(meta, (path / "runs.jsonl").read_text(encoding="utf-8"))]
+    pairs = []
+    for meta_file in sorted(path.glob("*.meta.json")) if path.is_dir() else []:
+        arm = meta_file.name[:-len(".meta.json")]
+        runs_file = path / ("%s.runs.jsonl" % arm)
+        if not runs_file.is_file():
+            raise ValueError("%s has no %s" % (meta_file.name, runs_file.name))
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        if meta.get("arm") != arm:
+            raise ValueError("%s names arm %r" % (meta_file.name, meta.get("arm")))
+        pairs.append((meta, runs_file.read_text(encoding="utf-8")))
+    if not pairs:
+        raise ValueError("no meta.json or <arm>.meta.json in %s" % path.name)
+    return pairs
+
+
 def report_runs(args, out=print) -> int:
-    """Merge run dirs into summary.md, summary.ko.md and <arm>.runs.jsonl under --out."""
-    records, metas, copies = [], [], []
+    """Merge run dirs and record dirs into summary.md, summary.ko.md, <arm>.runs.jsonl and <arm>.meta.json under --out."""
+    records, metas, copies, sources = [], [], [], []
     for name in args.run_dirs:
-        run_dir = Path(name)
+        src = Path(name)
         try:
-            meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
-            text = (run_dir / "runs.jsonl").read_text(encoding="utf-8")
-            records += [json.loads(line) for line in text.splitlines() if line.strip()]
+            pairs = read_run_dir(src)
+            parsed = [[json.loads(line) for line in text.splitlines() if line.strip()] for _, text in pairs]
         except (OSError, ValueError) as exc:
-            out("report: cannot read %s: %s" % (run_dir.name, exc))
+            out("report: cannot read %s: %s" % (src.name, exc))
             return 1
-        for earlier, other in zip(metas, args.run_dirs):
-            if earlier.get("arm") == meta.get("arm"):
-                out("report: arm %s appears in two run dirs (%s and %s); pass one run dir per arm" % (
-                    meta.get("arm"), Path(other).name, run_dir.name))
-                return 1
-        metas.append(meta)
-        copies.append(("%s.runs.jsonl" % meta["arm"], text))
+        for (meta, text), recs in zip(pairs, parsed):
+            for earlier, origin in zip(metas, sources):
+                if earlier.get("arm") == meta.get("arm"):
+                    out("report: arm %s appears in two run dirs (%s and %s); pass one run dir per arm" % (
+                        meta.get("arm"), origin, src.name))
+                    return 1
+            records += recs
+            metas.append(meta)
+            sources.append(src.name)
+            copies.append(("%s.runs.jsonl" % meta["arm"], text))
+            copies.append(("%s.meta.json" % meta["arm"], json.dumps(meta, indent=2) + "\n"))
     summary = report_mod.summarize(records)
-    verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas))
-    outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en")),
-               ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko"))] + copies
+    incomparable = report_mod.comparability(metas)
+    verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas), incomparable)
+    outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en", incomparable)),
+               ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko", incomparable))] + copies
     for fname, text in outputs:
         for label, pattern in _private_patterns():
             if pattern.search(text):
@@ -243,7 +269,7 @@ def report_runs(args, out=print) -> int:
     dest.mkdir(parents=True, exist_ok=True)
     for fname, text in outputs:
         (dest / fname).write_text(text, encoding="utf-8")
-    out("report: wrote summary.md, summary.ko.md and %d runs files to %s" % (len(copies), dest.name))
+    out("report: wrote summary.md, summary.ko.md and %d arm files to %s" % (len(copies), dest.name))
     return 0
 
 

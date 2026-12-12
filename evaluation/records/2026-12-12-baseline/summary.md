@@ -1,5 +1,7 @@
 English | [한국어](summary.ko.md)
 
+> This record measured the first eval fixtures, replaced on 2026-12-13. It is not the baseline Plan 3 compares against.
+
 # Eval summary
 
 - Date: 2026-12-12

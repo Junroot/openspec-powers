@@ -87,9 +87,15 @@ trace나 채점이 실패한 실행은 `error`를 채우고 `caught`를 false로
 attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`가 이미 있으면 scaffold는 덮어쓰지 않고 종료 코드 1로
 실패하므로 실제 파일을 바꾸는 일이 없습니다. 작업 공간을 손으로 재현할 때는 임시 `HOME`을 쓰세요.
 
-`report`는 arm마다 run 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`을 `--out`에
-씁니다. 같은 arm의 run 디렉터리가 둘이면 거부합니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
+`report`는 arm마다 run 디렉터리 또는 기록 디렉터리 하나를 받아 `summary.md`, `summary.ko.md`,
+`<arm>.runs.jsonl`, `<arm>.meta.json`을 `--out`에 씁니다. 기록 디렉터리는 앞서 `report`가 쓴 디렉터리입니다.
+`meta.json`이나 `<arm>.meta.json`이 없는 디렉터리(2026-12-12 기록 등)는 거부합니다. 같은 arm의 입력이
+둘이면 거부합니다. 모델, 심판 모델, Claude Code 버전, 케이스당 실행 수가 다른 arm끼리는 통과·실패 판정을
+내리지 않고, 요약에 그 사실을 적습니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
 `/tmp/`, `/var/folders/`, 이메일처럼 보이는 문자열이 있으면 아무것도 쓰지 않습니다.
+
+케이스는 변별 케이스(`e1-design`, `e2-impl-java`, `e2-impl-kotlin`, `e3-design`)에서 baseline 적발률이
+0.2~0.6이 되도록 설계합니다. 함정, 찾는 방법, 파일럿 기록은 [answer-key.ko.md](answer-key.ko.md)에 있습니다.
 
 ## 비용
 
@@ -106,4 +112,4 @@ attach하지 못합니다. 픽스처는 바뀌지 않습니다. `$HOME/.mavenrc`
 
 생성 파일은 git에서 제외된 `evaluation/out/`에 남습니다. 보관할 기록은
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
-커밋하세요. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
+커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.

@@ -89,9 +89,16 @@ The sandbox blocks macOS's default temp dir, so Mockito cannot self-attach other
 are unchanged. The scaffold refuses to run, and exits 1, if `$HOME/.mavenrc` already exists, so it never
 replaces a real one; to reproduce a workspace by hand, use a throwaway `HOME`.
 
-`report` takes one run dir per arm and writes `summary.md`, `summary.ko.md` and `<arm>.runs.jsonl` to
-`--out`. It rejects two run dirs of the same arm. It writes nothing if an output would contain a home
+`report` takes one run dir or record dir per arm and writes `summary.md`, `summary.ko.md`, `<arm>.runs.jsonl`
+and `<arm>.meta.json` to `--out`. A record dir is one written by an earlier `report`; a directory with no
+`meta.json` or `<arm>.meta.json` (such as the 2026-12-12 record) is refused. It rejects two sources of the
+same arm. Arms that differ in model, judge model, Claude Code version or runs per case get no pass or fail
+verdict; the summary says so. It writes nothing if an output would contain a home
 path, `/Users/`, `/home/`, `/private/`, `/tmp/`, `/var/folders/` or an email-like string.
+
+The cases aim at a baseline catch rate of 0.2 to 0.6 on the discriminating cases (`e1-design`,
+`e2-impl-java`, `e2-impl-kotlin`, `e3-design`). The traps, how to find them and the pilot log are in
+[answer-key.md](answer-key.md).
 
 ## Cost
 
@@ -108,4 +115,4 @@ model-calling evals in CI; the unit tests make no model calls and need no Maven.
 
 Generated files stay in `evaluation/out/`, which is gitignored. Records you want to keep go to
 `evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
-result. Committed records hold no absolute paths, usernames or emails.
+result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`. Committed records hold no absolute paths, usernames or emails.

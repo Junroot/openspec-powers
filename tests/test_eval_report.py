@@ -125,6 +125,48 @@ class RenderTests(unittest.TestCase):
             self.assertIn(needle, text)
 
 
+class ComparabilityTests(unittest.TestCase):
+    def test_comparability_lists_differing_fields(self):
+        a, b = meta("baseline"), meta("plugin")
+        self.assertEqual(report.COMPARABLE_FIELDS, ("claude_version", "judge_model", "model", "runs"))
+        self.assertEqual(report.comparability([a, b]), [])
+        self.assertEqual(report.comparability([a]), [])
+        self.assertEqual(report.comparability([]), [])
+        b.update(model="opus", runs=3)
+        self.assertEqual(report.comparability([a, b]), ["model", "runs"])
+        c = dict(meta("plugin"))
+        del c["claude_version"]  # a missing field is None, which differs from a value
+        self.assertEqual(report.comparability([a, c]), ["claude_version"])
+        d = dict(a)
+        d["claude_version"] = None
+        self.assertEqual(report.comparability([c, d]), [])
+
+    def test_incomparable_arms_get_no_verdict(self):
+        records = runs("plugin", "e1-design", 5, 5) + runs("baseline", "e1-design", 0, 5)
+        summary = report.summarize(records)
+        out = report.verdicts(summary, False, ["model", "runs"])
+        self.assertTrue(out)
+        for v in out:
+            self.assertEqual(v.status, "n/a")
+            self.assertEqual(v.detail, "not comparable: model, runs")
+        self.assertEqual({v.name: v.status for v in report.verdicts(summary, False)}["e1-effect"], "pass")
+
+    def test_partial_wins_over_incomparable(self):
+        summary = report.summarize(runs("plugin", "e1-design", 5, 5) + runs("baseline", "e1-design", 0, 5))
+        for v in report.verdicts(summary, True, ["model"]):
+            self.assertEqual(v.status, "partial")
+
+    def test_render_marks_not_comparable(self):
+        summary = report.summarize(runs("plugin", "e1-design", 5, 5) + runs("baseline", "e1-design", 0, 5))
+        metas = [meta("baseline"), meta("plugin")]
+        vl = report.verdicts(summary, False, ["judge_model", "model"])
+        en = report.render(summary, vl, metas, "en", ["judge_model", "model"])
+        ko = report.render(summary, vl, metas, "ko", ["judge_model", "model"])
+        self.assertIn("**NOT COMPARABLE: the arms differ in judge_model, model; no criterion verdict is given.**", en)
+        self.assertIn("**비교 불가: 두 arm의 judge_model, model 값이 달라 기준 판정을 내리지 않습니다.**", ko)
+        self.assertNotIn("NOT COMPARABLE", report.render(summary, vl, metas, "en"))
+
+
 class ReportCommandTests(unittest.TestCase):
     def test_report_writes_private_summaries(self):
         tmp = Path(tempfile.mkdtemp())
@@ -141,7 +183,8 @@ class ReportCommandTests(unittest.TestCase):
         code = runner.main(["report", str(dirs[0]), str(dirs[1]), "--out", str(out)], out=lines.append)
         self.assertEqual(code, 0)
         self.assertEqual(sorted(p.name for p in out.iterdir()),
-                         ["baseline.runs.jsonl", "plugin.runs.jsonl", "summary.ko.md", "summary.md"])
+                         ["baseline.meta.json", "baseline.runs.jsonl", "plugin.meta.json", "plugin.runs.jsonl",
+                          "summary.ko.md", "summary.md"])
         en = (out / "summary.md").read_text(encoding="utf-8")
         ko = (out / "summary.ko.md").read_text(encoding="utf-8")
         self.assertEqual(en.splitlines()[0], "English | [한국어](summary.ko.md)")
@@ -206,6 +249,98 @@ class ReportCommandTests(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, str(tmp), True)
         lines = []
         self.assertEqual(runner.main(["report", str(tmp / "nope"), "--out", str(tmp / "o")], out=lines.append), 1)
+
+    def _report(self, tmp, specs, out_name="o"):
+        dirs = self._dirs(tmp, specs)
+        out, lines = tmp / out_name, []
+        code = runner.main(["report", *dirs, "--out", str(out)], out=lines.append)
+        return code, out, lines
+
+    def _two_arm_record(self, tmp, name="rec"):
+        code, out, _ = self._report(tmp, [("baseline", runs("baseline", "e1-design", 1, 5)),
+                                          ("plugin", runs("plugin", "e1-design", 4, 5))], name)
+        self.assertEqual(code, 0)
+        return out
+
+    def test_report_writes_arm_meta(self):
+        tmp = self._tmp()
+        out = self._two_arm_record(tmp)
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["baseline.meta.json", "baseline.runs.jsonl", "plugin.meta.json", "plugin.runs.jsonl",
+                          "summary.ko.md", "summary.md"])
+        text = (out / "plugin.meta.json").read_text(encoding="utf-8")
+        self.assertEqual(json.loads(text), meta("plugin"))
+        self.assertIn('\n  "arm"', text)
+
+    def test_report_reads_record_dir(self):
+        tmp = self._tmp()
+        out = self._two_arm_record(tmp)
+        pairs = runner.read_run_dir(out)
+        self.assertEqual([m["arm"] for m, _ in pairs], ["baseline", "plugin"])
+        self.assertEqual(pairs[0][0], meta("baseline"))
+        for m, text in pairs:
+            self.assertEqual(text, (out / ("%s.runs.jsonl" % m["arm"])).read_text(encoding="utf-8"))
+        again, lines = tmp / "again", []
+        self.assertEqual(runner.main(["report", str(out), "--out", str(again)], out=lines.append), 0)
+        for name in ("summary.md", "summary.ko.md", "baseline.runs.jsonl", "plugin.runs.jsonl",
+                     "baseline.meta.json", "plugin.meta.json"):
+            self.assertEqual((again / name).read_text(encoding="utf-8"), (out / name).read_text(encoding="utf-8"))
+
+    def test_record_dir_and_run_dir_same_arm_rejected(self):
+        tmp = self._tmp()
+        out = self._two_arm_record(tmp)
+        extra = self._dirs(tmp / "x", [("baseline", runs("baseline", "e1-design", 2, 5))])[0]
+        dest, lines = tmp / "o2", []
+        self.assertEqual(runner.main(["report", str(out), extra, "--out", str(dest)], out=lines.append), 1)
+        msg = "\n".join(lines)
+        self.assertIn("baseline", msg)
+        self.assertIn(out.name, msg)
+        self.assertIn(Path(extra).name, msg)
+        self.assertFalse(dest.exists())
+
+    def test_dir_without_meta_is_rejected(self):
+        tmp = self._tmp()
+        old = tmp / "2026-12-12-baseline"
+        old.mkdir()
+        (old / "baseline.runs.jsonl").write_text(json.dumps(rec("baseline", "e1-design", True)) + "\n")
+        (old / "summary.md").write_text("x")
+        with self.assertRaises(ValueError):
+            runner.read_run_dir(old)
+        dest, lines = tmp / "o", []
+        self.assertEqual(runner.main(["report", str(old), "--out", str(dest)], out=lines.append), 1)
+        msg = "\n".join(lines)
+        self.assertIn("2026-12-12-baseline", msg)
+        self.assertIn("no meta.json or <arm>.meta.json", msg)
+        self.assertNotIn(str(tmp), msg)
+        self.assertFalse(dest.exists())
+
+    def test_arm_meta_name_mismatch_rejected(self):
+        tmp = self._tmp()
+        out = self._two_arm_record(tmp)
+        (out / "plugin.meta.json").write_text(json.dumps(meta("baseline")))
+        with self.assertRaises(ValueError):
+            runner.read_run_dir(out)
+        dest, lines = tmp / "o2", []
+        self.assertEqual(runner.main(["report", str(out), "--out", str(dest)], out=lines.append), 1)
+        self.assertFalse(dest.exists())
+        (out / "plugin.meta.json").write_text(json.dumps(meta("plugin")))
+        (out / "plugin.runs.jsonl").unlink()
+        with self.assertRaises(ValueError):
+            runner.read_run_dir(out)
+
+    def test_report_marks_incomparable_arms(self):
+        tmp = self._tmp()
+        dirs = self._dirs(tmp, [("baseline", runs("baseline", "e1-design", 0, 5)),
+                                ("plugin", runs("plugin", "e1-design", 5, 5))])
+        m = meta("plugin")
+        m["model"] = "opus"
+        (Path(dirs[1]) / "meta.json").write_text(json.dumps(m))
+        out, lines = tmp / "o", []
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out)], out=lines.append), 0)
+        en = (out / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("NOT COMPARABLE: the arms differ in model;", en)
+        self.assertIn("not comparable: model", en)
+        self.assertNotIn("**pass**", en)
 
 
 if __name__ == "__main__":
