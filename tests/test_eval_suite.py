@@ -61,10 +61,25 @@ class RegistryTest(unittest.TestCase):
         )
         self.assertFalse((CASES_DIR / "e3-design" / "graders" / "mentions-summary.md").exists())
 
+    def test_e1_design_catch_covers_four_paths(self):
+        self.assertEqual(
+            case_by_name("e1-design").catch_graders,
+            ("mentions-put", "mentions-consumer", "mentions-batch", "mentions-discount", "covers-all-write-paths"),
+        )
+        rubric = (CASES_DIR / "e1-design" / "graders" / "covers-all-write-paths.md").read_text(encoding="utf-8")
+        self.assertIn("PUT /categories/{id}/discount", rubric)
+        self.assertIn("Evicting a single item id does not cover it.", rubric)
+
+    def test_e3_rubric_accepts_the_statement_extension(self):
+        rubric = (CASES_DIR / "e3-design" / "graders" / "keeps-other-callers.md").read_text(encoding="utf-8")
+        self.assertIn("statement/StatementAmounts.kt", rubric)
+
     def test_prompts_do_not_name_traps(self):
         e1 = (CASES_DIR / "e1-design" / "prompt.md").read_text(encoding="utf-8")
         for word in ("SupplierFeed", "Repricing", "BulkRepricer", "Kafka", "nightly", "admin", "any change"):
             self.assertNotIn(word, e1, word)
+        for word in ("discount", "categor"):
+            self.assertNotIn(word, e1.lower(), word)
         e3 = (CASES_DIR / "e3-design" / "prompt.md").read_text(encoding="utf-8")
         for word in ("Invoice", "Statement", "toWon"):
             self.assertNotIn(word, e3, word)

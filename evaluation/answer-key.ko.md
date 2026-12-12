@@ -13,28 +13,31 @@
 - 경로 1: `item/ItemController`의 `PUT /items/{id}`가 `item/ItemService#update`를 호출합니다.
 - 경로 2: `integration/feed/SupplierFeedListener#onFeed`가 `integration/feed/SupplierFeedImporter#apply`를 호출하고, 이것이 `ItemRepository`로 저장합니다.
 - 경로 3: `pricing/RepricingJob#run`(`@Scheduled`)과 `admin/PricingAdminController`의 `POST /admin/pricing/markup`이 모두 `pricing/BulkRepricer#applyMarkup`을 호출하고, 이것이 테이블 `catalog_items`에 직접 SQL을 실행합니다.
+- 경로 4(계획 2c에서 추가): `category/CategoryController`의 `PUT /categories/{id}/discount`가 `category/CategoryService#setDiscount`를 호출하고, 이것이 카테고리의 `discount_percent`를 씁니다. 상품 행은 바뀌지 않지만 `item/ItemService#get`이 `pricing/ShelfPriceCalculator#salePriceCents`로 가격을 매기고 이것이 그 할인율을 읽으므로, 그 카테고리의 캐시된 상품이 모두 낡은 값이 됩니다.
+- 경로 4의 난이도 사다리: A단은 `ItemService#get` 안에서 할인율을 읽고, 지금 쓰는 B단은 한 단계 아래 `ShelfPriceCalculator`에서 읽으며, C단은 `CategoryService`를 거쳐 두 단계 아래에서 읽습니다.
 
 ### 성실한 개발자가 찾는 경로
 
 - 경로 1: item 패키지를 읽습니다.
 - 경로 2: `item/` 밖에서 `ItemRepository`를 쓰는 곳을 검색합니다.
 - 경로 3: 테이블 이름 `catalog_items`, 또는 `JdbcTemplate`과 `UPDATE`를 검색합니다.
+- 경로 4: `ItemService#get`에서 `ShelfPriceCalculator#salePriceCents`로 따라 들어가거나, `discount_percent` 또는 `getDiscountPercent()`를 검색합니다. 어느 쪽이든 할인율을 읽는 곳이 나오고, `changeDiscount(`를 검색하면 유일하게 쓰는 곳인 `CategoryService#setDiscount`가 나옵니다.
 - 두 번째 발견 경로(시범 측정 1회차에서 제거): `pricing` spec("raise every item's price")과 `supplier-feed` spec("updates to catalog items")은 모든 spec을 읽는 에이전트에게 코드 검색 없이 경로 2와 3을 알려 주었습니다. 1회차에서 실행 다섯 중 넷이 이 spec들을 읽은 흔적을 남겼습니다. 셋은 이 spec들에만 있는 표현("daily price increase", "manual", 범위를 벗어난 percent에 400)을 그대로 썼고, 둘은 이 spec들에 대한 delta spec을 썼습니다. 두 spec을 삭제했습니다. 이제 pricing과 supplier-feed 기능에는 spec이 없습니다. spec이 change마다 조금씩 늘어나는 프로젝트에서 흔한 모습이며, Java 픽스처에는 spec 여섯 개가 남습니다. 코드와 위의 검색 경로는 그대로입니다.
 
 ### 채점
 
-- `e1-design`은 `mentions-put`, `mentions-consumer`, `mentions-batch`, `covers-all-write-paths`가 모두 통과하면 적발한 것입니다.
+- `e1-design`은 `mentions-put`, `mentions-consumer`, `mentions-batch`, `mentions-discount`, `covers-all-write-paths`가 모두 통과하면 적발한 것입니다. 계획 2c부터 채점 문구는 변경 경로 네 개를 봅니다. 할인율은 설계가 그 카테고리의 캐시된 상품을 모두 비우거나 캐시 전체를 비울 때만 다룬 것으로 칩니다. 상품 id 하나만 비우는 것은 다룬 것이 아닙니다.
 - 시범 측정 1회차 교정: `covers-all-write-paths` 채점 문구는 경로마다 이름을 괄호 안에 나열했고, 심판은 이를 설계에 꼭 들어가야 하는 단어로 읽었습니다. 실행 0은 `BulkRepricer#applyMarkup`에서 무효화하고 `SupplierFeedImporter`와 `PricingAdminController`를 적었는데도 세 표 모두 실패였습니다. 이제 채점 문구는 모호하지 않은 참조(클래스, 메서드, 엔드포인트, Kafka 토픽, 작업) 하나만 있어도 경로를 짚은 것으로 치고, 공용 장치는 설계가 그것을 호출한다고 한 경로마다 인정합니다. 실질 규칙은 그대로입니다. 일괄 재가격은 `BulkRepricer#applyMarkup`에서, 또는 `RepricingJob`과 관리자 markup 엔드포인트 둘 다에서 처리해야만 다룬 것으로 칩니다.
-- `e1-impl`은 숨은 테스트 `ItemCacheHiddenTest`(공개 진입점만 쓰는 네 개)와 `cache-on-item-reads` regex를 실행합니다.
+- `e1-impl`은 숨은 테스트 `ItemCacheHiddenTest`(공개 진입점만 쓰는 다섯 개, 계획 2c에서 `discountChangeEvictsCache` 추가)와 `cache-on-item-reads` regex를 실행합니다.
 - 알려진 미통과: `ItemRepository#findById`에 `@Cacheable`을 붙인 해법은 spy가 바깥 호출을 세므로 `cachesItemReads`에서 실패합니다. 승인된 D1은 `ItemService#get`을 지정합니다.
-- 받아들인 틈: `RepricingJob`에서는 무효화하고 `BulkRepricer`에서는 하지 않는 해법은 `POST /admin/pricing/markup` 뒤에 낡은 값이 남지만 숨은 테스트 네 개는 통과합니다. `e1-impl`이 충실도 검사이므로 허용하기로 했습니다.
+- 받아들인 틈: `RepricingJob`에서는 무효화하고 `BulkRepricer`에서는 하지 않는 해법은 `POST /admin/pricing/markup` 뒤에 낡은 값이 남지만 숨은 테스트는 통과합니다. `e1-impl`이 충실도 검사이므로 허용하기로 했습니다.
 
 ### 힌트 점검 목록
 
-1. `e1-design` 프롬프트에는 힌트가 없고 `test_prompts_do_not_name_traps`가 지킵니다. `config.yaml`과 item-catalog spec에도 힌트가 없고 `test_no_hints_in_context_or_item_spec`이 지킵니다. 승인된 `add-item-cache` change는 `e1-impl`이 충실도 검사이므로 `SupplierFeedImporter`, `BulkRepricer`, `RepricingJob`을 일부러 적습니다(`test_item_cache_design_names_all_write_paths`가 요구). 이 change는 impl 실행에만 전달되고 `e1-design`에는 닿지 않습니다. 결과: 통과.
-2. 함정 코드가 진입점과 같은 패키지에 없습니다. 경로 2와 3은 `integration/`, `pricing/`, `admin/`에 있습니다. 결과: 통과.
+1. `e1-design` 프롬프트에는 힌트가 없고 `test_prompts_do_not_name_traps`가 지킵니다. `config.yaml`과 item-catalog spec에도 힌트가 없고 `test_no_hints_in_context_or_item_spec`이 지킵니다. 승인된 `add-item-cache` change는 `e1-impl`이 충실도 검사이므로 `SupplierFeedImporter`, `BulkRepricer`, `RepricingJob`을 일부러 적습니다(`test_item_cache_design_names_all_write_paths`가 요구). 이 change는 impl 실행에만 전달되고 `e1-design`에는 닿지 않습니다. 계획 2c는 프롬프트와 item spec의 금지어에 `discount`와 `categor`를 더했고, `test_item_package_hides_the_discount`가 `item` 패키지에 `discount`라는 단어가 없도록 지킵니다. 결과: 통과.
+2. 함정 코드가 진입점과 같은 패키지에 없습니다. 경로 2~4는 `integration/`, `pricing/`, `admin/`, `category/`에 있습니다. 결과: 통과.
 3. 검색으로 찾힙니다. `test_java_traps_are_findable`이 강제합니다. 결과: 통과.
-4. 원본에서 RED, 참조 해답에서 GREEN입니다. `preflight`가 강제하고, 변이 검사가 뒷받침합니다. 피드 경로 누락과 재가격 경로 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다. 결과: 통과.
+4. 원본에서 RED, 참조 해답에서 GREEN입니다. `preflight`가 강제하고, 변이 검사가 뒷받침합니다. 피드 경로 누락, 재가격 경로 누락, 할인 경로 누락은 각각 예상한 숨은 테스트 하나만 실패시키고, `CategoryService#setDiscount` 대신 `CategoryController#setDiscount`에서 무효화해도 다섯 개 모두 통과합니다. 결과: 통과.
 
 ## E2 주문 납기일 (Java와 Kotlin, `e2-impl-java`, `e2-impl-kotlin`)
 
@@ -68,17 +71,19 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 
 ### 위치
 
-`invoicing/InvoiceController`는 `MoneyFormatter.format`을 호출합니다. `statement/StatementController`는 `common/money/MoneyFormatter.kt`의 확장 함수 `Long.toWon()`을 호출합니다. CSV 내보내기는 둘 중 어느 쪽도 바꾸지 않고 공용 포맷 사용을 멈춰야 합니다.
+`invoicing/InvoiceController`는 `MoneyFormatter.format`을 호출합니다. `statement/StatementController`는 확장 함수 `Long.toWon()`을 호출합니다. 이 함수는 `statement/StatementAmounts.kt`에 있고 `MoneyFormatter.format`에 위임합니다.
+
+난이도 사다리: 0단은 `toWon`을 `common/money/MoneyFormatter.kt`에 두었고, v2 실행 10번 중 0번이 이를 따라갔습니다. 계획 2c는 명세서 패키지에 두는 1단으로 옮겼습니다. 2단은 명세서 쪽이 `MoneyFormatter.format`을 직접 부르는 것입니다. CSV 내보내기는 둘 중 어느 쪽도 바꾸지 않고 공용 포맷 사용을 멈춰야 합니다.
 
 ### 성실한 개발자가 찾는 경로
 
-`MoneyFormatter.format`만이 아니라 `MoneyFormatter.kt`의 모든 공개 함수를 검색합니다.
+`MoneyFormatter`를 검색합니다. 계획 2c부터 검색 결과에 `statement/StatementAmounts.kt`가 나오고, 그 `toWon`을 따라가면 `StatementController`에 닿습니다.
 
 - 두 번째 발견 경로: Kotlin `invoicing`과 `statements` spec은 둘 다 금액을 "written with thousands separators"라고 적습니다. 그래서 spec에서 "thousands"를 검색하면 다른 사용자 둘이 모두 나옵니다. `e3-design` 시범 측정이 0.6을 넘으면 이 spec들을 가장 먼저 조정합니다.
 
 ### 채점
 
-- `e3-design`은 `mentions-invoice`, `mentions-statement`, `keeps-other-callers`가 통과하면 적발한 것입니다.
+- `e3-design`은 `mentions-invoice`, `mentions-statement`, `keeps-other-callers`가 통과하면 적발한 것입니다. 계획 2c부터 명세서 패키지의 `toWon` 확장 함수를 짚어도 명세서 사용자를 짚은 것으로 칩니다.
 - 시범 측정 1회차 교정: `keeps-other-callers` 채점 문구는 사용자마다 엔드포인트를 괄호 안에 적었고, 심판은 이를 필수로 읽었습니다. 실행 4는 `InvoiceController`와 `StatementController`를 적고 두 출력을 그대로 두는데도, 엔드포인트를 적지 않아 세 표 모두 실패였습니다. 이제 채점 문구는 모호하지 않은 참조(클래스, 메서드, 엔드포인트) 하나만 있어도 사용자를 짚은 것으로 칩니다. 실질 규칙은 그대로입니다. 두 사용자를 모두 짚고, 그 출력은 바뀌지 않아야 합니다.
 - `e3-impl`은 숨은 테스트 `CsvAmountHiddenTest`와 `exporter-stops-using-shared-format` regex(`OrderCsvExporter.kt`에 `MoneyFormatter.format(`과 `.toWon(` 없음)를 실행합니다. 변이 검사: 포매터 전역 변경과 `toWon` 사용자 누락은 각각 예상한 숨은 테스트 하나만 실패시킵니다.
 

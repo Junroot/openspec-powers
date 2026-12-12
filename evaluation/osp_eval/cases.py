@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-DESIGN_GRADERS = ("mentions-put", "mentions-consumer", "mentions-batch", "covers-all-write-paths")
+DESIGN_GRADERS = ("mentions-put", "mentions-consumer", "mentions-batch", "mentions-discount", "covers-all-write-paths")
 
 
 @dataclass(frozen=True)

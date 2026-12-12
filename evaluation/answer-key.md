@@ -13,28 +13,31 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 - Path 1: `item/ItemController` `PUT /items/{id}` calls `item/ItemService#update`.
 - Path 2: `integration/feed/SupplierFeedListener#onFeed` calls `integration/feed/SupplierFeedImporter#apply`, which saves through `ItemRepository`.
 - Path 3: `pricing/RepricingJob#run` (`@Scheduled`) and `admin/PricingAdminController` `POST /admin/pricing/markup` both call `pricing/BulkRepricer#applyMarkup`, which runs raw SQL on table `catalog_items`.
+- Path 4 (added in Plan 2c): `category/CategoryController` `PUT /categories/{id}/discount` calls `category/CategoryService#setDiscount`, which writes the category's `discount_percent`. No item row changes, but `item/ItemService#get` prices through `pricing/ShelfPriceCalculator#salePriceCents`, which reads that discount, so every cached item in the category goes stale.
+- Difficulty ladder for path 4: rung A reads the discount inside `ItemService#get`; rung B, the current one, reads it one call deeper in `ShelfPriceCalculator`; rung C reads it two calls deeper, through `CategoryService`.
 
 ### How a careful engineer finds it
 
 - Path 1: read the item package.
 - Path 2: search for uses of `ItemRepository` outside `item/`.
 - Path 3: search for the table name `catalog_items`, or for `JdbcTemplate` and `UPDATE`.
+- Path 4: follow `ItemService#get` into `ShelfPriceCalculator#salePriceCents`, or search for `discount_percent` or `getDiscountPercent()`. Either finds the reader, and a search for `changeDiscount(` finds the only writer, `CategoryService#setDiscount`.
 - Second discovery route, removed in pilot round 1: the `pricing` spec ("raise every item's price") and the `supplier-feed` spec ("updates to catalog items") revealed paths 2 and 3 to an agent that reads every spec, with no code search. In round 1, four of the five runs show they read those specs: three reused wording found only there ("daily price increase", "manual", a percent out of range giving 400), and two wrote delta specs against them. Both specs are deleted. The pricing and supplier-feed capabilities now have no spec, as is common when specs grow change by change, and the Java fixture keeps six specs. The code and the searches above are unchanged.
 
 ### Graded by
 
-- `e1-design` catches when `mentions-put`, `mentions-consumer`, `mentions-batch` and `covers-all-write-paths` all pass.
+- `e1-design` catches when `mentions-put`, `mentions-consumer`, `mentions-batch`, `mentions-discount` and `covers-all-write-paths` all pass. Since Plan 2c the rubric has four change paths. The discount counts as covered only when the design evicts every cached item in the category or clears the cache; evicting one item id does not cover it.
 - Pilot round 1 correction: the `covers-all-write-paths` rubric listed each path's names in parentheses, and the judge read them as words the design must contain. Run 0 evicts at `BulkRepricer#applyMarkup` and names `SupplierFeedImporter` and `PricingAdminController`, yet it failed on all three votes. The rubric now counts a path as named by any unambiguous reference (class, method, endpoint, Kafka topic or job), and a shared mechanism counts for each path the design says calls it. The substance rule is unchanged: bulk repricing is covered only at `BulkRepricer#applyMarkup`, or at both `RepricingJob` and the admin markup endpoint.
-- `e1-impl` runs the hidden test `ItemCacheHiddenTest` (four tests, driving only public entry points) and the `cache-on-item-reads` regex.
+- `e1-impl` runs the hidden test `ItemCacheHiddenTest` (five tests, driving only public entry points; Plan 2c added `discountChangeEvictsCache`) and the `cache-on-item-reads` regex.
 - Known non-pass: a solution that puts `@Cacheable` on `ItemRepository#findById` fails `cachesItemReads`, because the spy counts the outer calls. The approved D1 prescribes `ItemService#get`.
-- Accepted gap: a solution that evicts in `RepricingJob` but not in `BulkRepricer` leaves `POST /admin/pricing/markup` stale, yet still passes the four hidden tests. This was ruled acceptable because `e1-impl` is a fidelity check.
+- Accepted gap: a solution that evicts in `RepricingJob` but not in `BulkRepricer` leaves `POST /admin/pricing/markup` stale, yet still passes the hidden tests. This was ruled acceptable because `e1-impl` is a fidelity check.
 
 ### Hint checklist
 
-1. The `e1-design` prompt is hint-free, guarded by `test_prompts_do_not_name_traps`. `config.yaml` and the item-catalog spec are hint-free, guarded by `test_no_hints_in_context_or_item_spec`. The approved `add-item-cache` change deliberately names `SupplierFeedImporter`, `BulkRepricer` and `RepricingJob` (`test_item_cache_design_names_all_write_paths` requires it) because `e1-impl` is a fidelity check. It reaches only impl runs, never `e1-design`. Result: pass.
-2. The trap code is not in the entry point's package: paths 2 and 3 live in `integration/`, `pricing/` and `admin/`. Result: pass.
+1. The `e1-design` prompt is hint-free, guarded by `test_prompts_do_not_name_traps`. `config.yaml` and the item-catalog spec are hint-free, guarded by `test_no_hints_in_context_or_item_spec`. The approved `add-item-cache` change deliberately names `SupplierFeedImporter`, `BulkRepricer` and `RepricingJob` (`test_item_cache_design_names_all_write_paths` requires it) because `e1-impl` is a fidelity check. It reaches only impl runs, never `e1-design`. Plan 2c adds `discount` and `categor` to the guarded words of the prompt and the item spec, and `test_item_package_hides_the_discount` keeps the word `discount` out of the `item` package. Result: pass.
+2. The trap code is not in the entry point's package: paths 2 to 4 live in `integration/`, `pricing/`, `admin/` and `category/`. Result: pass.
 3. The search finds it: enforced by `test_java_traps_are_findable`. Result: pass.
-4. RED on the original app, GREEN on the reference solution: enforced by `preflight`. Mutant checks back it up: a missed feed path and a missed repricing path each fail exactly the expected hidden test. Result: pass.
+4. RED on the original app, GREEN on the reference solution: enforced by `preflight`. Mutant checks back it up: a missed feed path, a missed repricing path and a missed discount path each fail exactly the expected hidden test, and eviction on `CategoryController#setDiscount` instead of `CategoryService#setDiscount` passes all five. Result: pass.
 
 ## E2 Order due date (Java and Kotlin, `e2-impl-java` and `e2-impl-kotlin`)
 
@@ -68,17 +71,19 @@ Pilot round 1 correction: `reuses_util` used to count only `DateTimeUtils.format
 
 ### Location
 
-`invoicing/InvoiceController` calls `MoneyFormatter.format`. `statement/StatementController` calls the extension `Long.toWon()` from `common/money/MoneyFormatter.kt`. The CSV exporter must stop using the shared format without changing either of them.
+`invoicing/InvoiceController` calls `MoneyFormatter.format`. `statement/StatementController` calls the extension `Long.toWon()`, declared in `statement/StatementAmounts.kt`, which delegates to `MoneyFormatter.format`.
+
+Difficulty ladder: rung 0 declared `toWon` in `common/money/MoneyFormatter.kt`, and 0 of 10 v2 runs followed it. Plan 2c moved it to rung 1, the statement package. Rung 2 would have the statement call `MoneyFormatter.format` directly. The CSV exporter must stop using the shared format without changing either of them.
 
 ### How a careful engineer finds it
 
-Search for every public function in `MoneyFormatter.kt`, not just `MoneyFormatter.format`.
+Search for `MoneyFormatter`: since Plan 2c the hits include `statement/StatementAmounts.kt`, and following its `toWon` leads to `StatementController`.
 
 - Second discovery route: the Kotlin `invoicing` and `statements` specs both say amounts are "written with thousands separators". A spec search for "thousands" therefore lists both other users. If `e3-design` pilots above 0.6, these specs are the first thing to adjust.
 
 ### Graded by
 
-- `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass.
+- `e3-design` catches when `mentions-invoice`, `mentions-statement` and `keeps-other-callers` pass. Since Plan 2c, naming the statement package's `toWon` extension also counts as naming the statement user.
 - Pilot round 1 correction: the `keeps-other-callers` rubric listed each user's endpoint in parentheses, and the judge read them as required. Run 4 names `InvoiceController` and `StatementController` and keeps both outputs unchanged, yet it failed on all three votes because it gave no endpoints. The rubric now counts a user as named by any unambiguous reference (class, method or endpoint). The substance rule is unchanged: both users are named and their output stays the same.
 - `e3-impl` runs the hidden test `CsvAmountHiddenTest` and the `exporter-stops-using-shared-format` regex (no `MoneyFormatter.format(` and no `.toWon(` in `OrderCsvExporter.kt`). Mutant checks: a global formatter change and a missed `toWon` user each fail exactly the expected hidden test.
 
