@@ -7,18 +7,21 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Official Python images keep the 3.9 floor testable after setup-python drops it for new runners.
+    container: python:${{ matrix.python-version }}
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
       - name: Install OpenSpec CLI
         run: |
           curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=v2.4.0 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Unit tests
-        run: python3 -m unittest discover -s tests -t . -v
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 --version
+          openspec --version
+          python3 -m unittest discover -s tests -t . -v
