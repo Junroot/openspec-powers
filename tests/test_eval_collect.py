@@ -66,7 +66,7 @@ class CollectBase(unittest.TestCase):
 
     def run_collect(self, aggregate, arm="baseline", grade=None, **kw):
         grade = grade or (lambda ws, spec, repo, tool: {})
-        return collect.collect(aggregate, arm, REPO, Path("/tmp/osp-eval"), self.artifacts, grade=grade, **kw)
+        return collect.collect(aggregate, arm, REPO, Path("/opt/homebrew/var/osp-eval"), self.artifacts, grade=grade, **kw)
 
 
 class TraceTest(unittest.TestCase):

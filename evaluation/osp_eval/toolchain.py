@@ -1,4 +1,4 @@
-"""The tool directory: a JDK 21 and a warmed Maven repository, both outside $HOME."""
+"""The tool directory: a JDK 21 and a warmed Maven repository, both outside $HOME, /Users and /tmp."""
 
 import os
 import re
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from osp_eval.grade import place_hidden_test
 
-DEFAULT_TOOL_DIR = Path("/tmp/osp-eval")
+DEFAULT_TOOL_DIR = Path("/opt/homebrew/var/osp-eval")
 CACHE_STARTER = (
     "    <dependency>\n"
     "      <groupId>org.springframework.boot</groupId>\n"
@@ -38,6 +38,11 @@ def _inside(path: Path, parent: Path) -> bool:
 
 def _home() -> Path:
     return Path(os.path.expanduser("~"))
+
+
+def _forbidden_roots():
+    """Places the run sandbox cannot read: the home directory, /Users and the temp directories."""
+    return [_home(), Path("/Users"), Path("/tmp"), Path("/private/tmp")]
 
 
 def _check(done, what: str) -> None:
@@ -94,9 +99,10 @@ def _add_cache_starter(pom: Path) -> None:
 
 
 def prepare(tool_dir: Path, jdk_home: Path, repo: Path, run=subprocess.run) -> None:
-    """Make tool_dir/jdk and warm tool_dir/m2; reject a tool dir in $HOME or a JDK other than 21."""
-    if _inside(tool_dir, _home()):
-        raise ValueError("tool dir %s is inside $HOME, which agents cannot read" % tool_dir)
+    """Make tool_dir/jdk and warm tool_dir/m2; reject a tool dir in $HOME, /Users or /tmp or a JDK other than 21."""
+    for root in _forbidden_roots():
+        if _inside(tool_dir, root):
+            raise ValueError("tool dir %s is inside %s, which the run sandbox cannot read" % (tool_dir, root))
     major = jdk_major(jdk_home)
     if major != 21:
         raise ValueError("JDK 21 required, %s is JDK %d" % (jdk_home, major))

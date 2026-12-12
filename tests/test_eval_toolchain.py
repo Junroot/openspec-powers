@@ -33,6 +33,10 @@ class ToolchainTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
         env.start()
         self.addCleanup(env.stop)
+        # Temp dirs may live under /tmp on some systems; only the home rule applies by default.
+        roots = mock.patch.object(toolchain, "_forbidden_roots", lambda: [self.home])
+        roots.start()
+        self.addCleanup(roots.stop)
         self.calls = []
 
     def runner(self, cmd, **kwargs):
@@ -82,6 +86,18 @@ class ToolchainTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertFalse((self.root / "tool").exists())
 
+    def test_prepare_rejects_tool_dir_in_users_and_tmp(self):
+        jdk21 = _fake_jdk(self.root / "j21")
+        real = [self.home, Path("/Users"), Path("/tmp"), Path("/private/tmp")]
+        with mock.patch.object(toolchain, "_forbidden_roots", lambda: real):
+            for bad in ("/tmp/osp-x", "/private/tmp/osp-x", "/Users/Shared/osp-x"):
+                with self.assertRaises(ValueError, msg=bad):
+                    toolchain.prepare(Path(bad), jdk21, REPO, run=self.runner)
+        self.assertEqual(self.calls, [])
+
+    def test_default_tool_dir_is_outside_sandbox_blind_spots(self):
+        self.assertEqual(str(toolchain.DEFAULT_TOOL_DIR), "/opt/homebrew/var/osp-eval")
+
 
 class PreflightLoadCheckTest(unittest.TestCase):
     def _runner(self, text):
@@ -113,6 +129,20 @@ class PreflightLoadCheckTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreflightParentTest(unittest.TestCase):
+    def test_missing_tool_dir_parent_fails_with_advice(self):
+        lines = []
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        args = mock.Mock(jdk=str(_fake_jdk(tmp / "j")), tool_dir=str(tmp / "missing" / "osp-eval"))
+        with mock.patch.object(run_module.toolchain, "prepare") as prepare:
+            code = run_module.preflight(
+                args, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "9.9.9", ""), out=lines.append)
+        self.assertEqual(code, 1)
+        prepare.assert_not_called()
+        self.assertTrue(any("--tool-dir" in l and "outside home" in l for l in lines))
 
 
 class PreflightCrashTest(unittest.TestCase):

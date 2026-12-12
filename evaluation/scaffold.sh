@@ -18,6 +18,9 @@ fi
 mkdir -p .mvn
 printf '%s\n' '-o' '-Dmaven.repo.local=.m2/repository' "-Dmaven.repo.local.tail=$tool_dir/m2" > .mvn/maven.config
 
+# mvn sources this file, so builds use the tool dir's JDK whatever PATH or rc files say.
+printf 'export JAVA_HOME=%s/jdk\n' "$tool_dir" > "$HOME/.mavenrc"
+
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 git init -q
 git add -A

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -105,8 +106,11 @@ class ScaffoldTest(unittest.TestCase):
     def _scaffold(self, name: str) -> Path:
         ws = self.tmp / ("ws-" + name)
         ws.mkdir()
+        self.home = self.tmp / ("home-" + name)
+        self.home.mkdir()
         done = subprocess.run(
-            ["bash", str(self.suite / name / "scaffold.sh")], cwd=str(ws), capture_output=True, text=True
+            ["bash", str(self.suite / name / "scaffold.sh")], cwd=str(ws), capture_output=True, text=True,
+            env=dict(os.environ, HOME=str(self.home)),
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         return ws
@@ -121,6 +125,8 @@ class ScaffoldTest(unittest.TestCase):
         self.assertTrue((ws / "openspec" / "changes" / "add-item-cache" / "design.md").is_file())
         self.assertIn(str(self.tools / "m2"), (ws / ".mvn" / "maven.config").read_text(encoding="utf-8"))
         self.assertFalse((ws / "target").exists())
+        self.assertEqual((self.home / ".mavenrc").read_text(encoding="utf-8"),
+                         "export JAVA_HOME=%s/jdk\n" % self.tools)
         status = subprocess.run(
             ["python3", str(REPO / "scripts" / "osp_cli.py"), "approval-status", "openspec/changes/add-item-cache"],
             cwd=str(ws), capture_output=True, text=True,

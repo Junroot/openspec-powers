@@ -108,6 +108,10 @@ def preflight(args, run=subprocess.run, out=print) -> int:
         out("preflight: failed")
         return 1
     tool_dir = Path(args.tool_dir)
+    if not tool_dir.parent.is_dir():
+        report("toolchain", "%s does not exist; pass --tool-dir with a directory outside home, /Users and /tmp" % tool_dir.parent)
+        out("preflight: failed")
+        return 1
     try:
         toolchain.prepare(tool_dir, jdk, REPO, run)
         report("toolchain", "", str(tool_dir))
