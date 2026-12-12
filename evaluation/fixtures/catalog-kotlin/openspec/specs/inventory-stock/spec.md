@@ -25,7 +25,7 @@ The system SHALL list the stock levels of an item across warehouses through `GET
 
 #### Scenario: Item is stocked in a warehouse
 - **WHEN** a client requests the stock levels of an item
-- **THEN** one entry per warehouse holding the item is returned
+- **THEN** one entry for every warehouse where the item has ever been adjusted is returned, including those whose quantity is back to zero
 
 ### Requirement: Warehouses
 The system SHALL list warehouses through `GET /warehouses` and create one through `POST /warehouses`, refusing a code that is already used.
