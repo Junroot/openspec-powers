@@ -21,7 +21,7 @@ The system SHALL update an item's name and price through `PUT /items/{id}` and r
 
 #### Scenario: Item is updated
 - **WHEN** a client sends `PUT /items/{id}` with a new name and price
-- **THEN** the item is stored with the new values and the response shows them
+- **THEN** the item is stored with the new values and the response shows the updated item
 
 #### Scenario: Item to update is missing
 - **WHEN** a client sends `PUT /items/{id}` for an unknown id

@@ -31,4 +31,14 @@ public class CategoryService {
     public List<CategoryResponse> roots() {
         return categoryRepository.findByParentId(null).stream().map(CategoryResponse::from).toList();
     }
+
+    @Transactional
+    public CategoryResponse setDiscount(long id, Integer percent) {
+        if (percent == null || percent < 0 || percent > 90) {
+            throw new IllegalArgumentException("Discount percent must be between 0 and 90");
+        }
+        Category category = categoryRepository.findById(id).orElseThrow(() -> new NotFoundException("Category", id));
+        category.changeDiscount(percent);
+        return CategoryResponse.from(category);
+    }
 }

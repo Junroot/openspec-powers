@@ -1,5 +1,6 @@
 package com.example.catalog.category;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -15,6 +16,8 @@ public class Category {
     private Long id;
     private String name;
     private Long parentId;
+    @Column(name = "discount_percent")
+    private int discountPercent;
 
     protected Category() {
     }
@@ -34,5 +37,13 @@ public class Category {
 
     public Long getParentId() {
         return parentId;
+    }
+
+    public int getDiscountPercent() {
+        return discountPercent;
+    }
+
+    public void changeDiscount(int percent) {
+        this.discountPercent = percent;
     }
 }

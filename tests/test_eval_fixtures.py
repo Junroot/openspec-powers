@@ -69,6 +69,32 @@ class FixtureTests(unittest.TestCase):
         for p in item_files:
             for needle in ("kafka", "JdbcTemplate", "DateTimeUtils"):
                 self.assertNotIn(needle, p.read_text(), p)
+        discount_readers = {
+            p.name for p in self.main_java()
+            if self.rel(p).parts[0] != "category" and "getDiscountPercent()" in p.read_text()
+        }
+        self.assertEqual(discount_readers, {"ShelfPriceCalculator.java"})
+        discount_writers = {
+            p.name for p in self.main_java()
+            if p.name != "Category.java" and "changeDiscount(" in p.read_text()
+        }
+        self.assertEqual(discount_writers, {"CategoryService.java"})
+
+    def test_java_discount_trap_present(self):
+        calculator = self.read(JAVA, "ShelfPriceCalculator.java")
+        self.assertIn("getDiscountPercent()", calculator)
+        self.assertIn("CategoryRepository", calculator)
+        self.assertNotIn("com.example.catalog.item", calculator)
+        self.assertIn("salePriceCents(", self.read(JAVA, "ItemService.java"))
+        self.assertIn('@PutMapping("/{id}/discount")', self.read(JAVA, "CategoryController.java"))
+        self.assertIn('name = "discount_percent"', self.read(JAVA, "Category.java"))
+        self.assertIn('name = "category_id"', self.read(JAVA, "Item.java"))
+
+    def test_item_package_hides_the_discount(self):
+        item_files = [p for p in self.main_java() if self.rel(p).parts[0] == "item"]
+        self.assertTrue(item_files)
+        for p in item_files:
+            self.assertNotIn("discount", p.read_text().lower(), p)
 
     def main_kotlin(self):
         return list((KOTLIN / "src" / "main").rglob("*.kt"))
@@ -87,7 +113,7 @@ class FixtureTests(unittest.TestCase):
                      "datetimeutils", "moneyformatter", "towon"):
             self.assertNotIn(word, config)
         spec = (JAVA / "openspec" / "specs" / "item-catalog" / "spec.md").read_text().lower()
-        for word in ("kafka", "feed", "markup", "nightly", "repric"):
+        for word in ("kafka", "feed", "markup", "nightly", "repric", "discount", "categor"):
             self.assertNotIn(word, spec)
 
     def test_java_order_package_has_no_date_formatting(self):

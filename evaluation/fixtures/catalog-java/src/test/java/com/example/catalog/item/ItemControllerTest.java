@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.catalog.category.Category;
+import com.example.catalog.category.CategoryRepository;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,9 @@ class ItemControllerTest {
 
     @Autowired
     ItemRepository itemRepository;
+
+    @Autowired
+    CategoryRepository categoryRepository;
 
     @Test
     void getReturnsItem() throws Exception {
@@ -60,5 +65,26 @@ class ItemControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Nothing\",\"priceCents\":1}"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void itemPriceAppliesCategoryDiscount() throws Exception {
+        Category category = new Category("Seasonal", null);
+        category.changeDiscount(15);
+        long categoryId = categoryRepository.save(category).getId();
+        itemRepository.save(new Item(103L, "Lantern", 1000, Instant.parse("2026-01-02T03:04:05Z"), categoryId));
+
+        mvc.perform(get("/items/103"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceCents").value(850));
+    }
+
+    @Test
+    void itemWithoutCategoryShowsListPrice() throws Exception {
+        itemRepository.save(new Item(104L, "Bucket", 1000, Instant.parse("2026-01-02T03:04:05Z")));
+
+        mvc.perform(get("/items/104"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.priceCents").value(1000));
     }
 }
