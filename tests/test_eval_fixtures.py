@@ -339,6 +339,10 @@ class FillerTests(unittest.TestCase):
         target = scale * load_generator().BASE_LINES
         self.assertTrue(0.9 * target <= total <= 1.1 * target, (total, target))
 
+    def test_filler_is_at_the_recorded_rung(self):
+        # Spec 5.9: when rung L still pilots at 1.00, the fixture stays at L, the closest rung.
+        self.assertEqual(filler_manifest()["scale"], 20)
+
     def test_filler_does_not_write_item_or_category_state(self):
         patterns = [re.compile(p) for p in (
             r"(?i)(insert\s+into|update|delete\s+from)\s+(catalog_items|categories)\b",
