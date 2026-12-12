@@ -132,6 +132,25 @@ class RepoAccessTest(unittest.TestCase):
             for bad in ("/Users/", "/tmp/", "/private/"):
                 self.assertNotIn(bad, flag)
 
+    def test_trace_flags_dotdot_out_of_staged_plugin(self):
+        got = self.trace(("Read", {"file_path": self.FAKE_REPO + "/evaluation/out/openspec-powers/../../x.md"}))
+        self.assertEqual(got, ["Read evaluation/x.md"])
+
+    def test_trace_flags_path_climbs(self):
+        for bad in ("~", "~/proj", "../../..", self.FAKE_KEPT + "/../..", self.FAKE_KEPT + "/../../.."):
+            self.assertEqual(self.trace(("Grep", {"pattern": "x", "path": bad})), ["Grep path outside sandbox"], bad)
+        for tool in ("Glob", "LS"):
+            self.assertEqual(self.trace((tool, {"path": "../.."})), [tool + " path outside sandbox"])
+        for ok in ("/tmp/e-abc/work", "/private/tmp/e-abc/work", self.FAKE_KEPT, "src/main"):
+            self.assertEqual(self.trace(("Grep", {"pattern": "x", "path": ok})), [], ok)
+
+    def test_trace_flags_escaping_patterns(self):
+        for pat in ("/Users/x/**/*.md", "../../../**/*.md", "~/x/*.md"):
+            self.assertEqual(self.trace(("Glob", {"pattern": pat})), ["Glob path outside sandbox"], pat)
+        self.assertEqual(self.trace(("Grep", {"pattern": "x", "glob": "../../*.md"})), ["Grep path outside sandbox"])
+        self.assertEqual(self.trace(("Glob", {"pattern": "src/**/*.kt"})), [])
+        self.assertEqual(self.trace(("Grep", {"pattern": "/Users", "glob": "*.kt"})), [])
+
     def test_trace_dedupes_and_caps(self):
         calls = [("Read", {"file_path": "%s/evaluation/f%d.md" % (self.FAKE_REPO, i % 30)}) for i in range(60)]
         got = self.trace(*calls)
