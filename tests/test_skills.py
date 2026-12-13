@@ -38,12 +38,9 @@ class SkillsTest(unittest.TestCase):
                 self.assertLessEqual(len(fields["description"]), MAX_DESCRIPTION_CHARS)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 CHANGE = REPO_ROOT / "skills" / "change"
-CHANGE_FILES = ("SKILL.md", "full-path.md", "light-path.md", "builder-check.md")
+CHANGE_FILES = ("SKILL.md", "full-path.md", "light-path.md", "builder-check.md", "design-review.md")
 FIXTURES = REPO_ROOT / "evaluation" / "fixtures"
 FIXTURE_WORDS = ("catalog_items", "discount", "statement", "invoice", "towon", "moneyformatter", "repric",
                  "reconcil", "supplier", "csv")
@@ -117,9 +114,44 @@ class ChangeSkillTest(unittest.TestCase):
             for word in FIXTURE_WORDS:
                 self.assertNotIn(word, text.lower(), (path.name, word))
 
-    def test_change_skill_leaves_the_gate_to_3b(self):
+    def test_change_skill_sets_the_current_change(self):
+        full, light = self.read("full-path.md"), self.read("light-path.md")
+        self.assertIn("set-current", full)
+        self.assertIn("--path full", full)
+        self.assertIn("set-current", light)
+        self.assertIn("--path light", light)
+
+    def test_full_path_reviews_before_tasks(self):
+        full = self.read("full-path.md")
+        headings = [line for line in full.splitlines() if line.startswith("## ")]
+        self.assertIn("## 6. Design review", headings)
+        self.assertIn("## 7. Write tasks.md", headings)
+        self.assertLess(headings.index("## 6. Design review"), headings.index("## 7. Write tasks.md"))
+        review = full.split("## 6. Design review", 1)[1].split("## 7. Write tasks.md", 1)[0]
+        for needle in ("review-start", "--new", "design-review.md", "opus", "approve", "three"):
+            self.assertIn(needle, review)
+        tasks = full.split("## 7. Write tasks.md", 1)[1]
+        self.assertIn("approval-status", tasks)
+
+    def test_design_review_instructions(self):
+        text = self.read("design-review.md")
+        for needle in ("Verdict: pass", "Verdict: blocked", "Critical", "High", "How found", "Impact Map",
+                       "disprove", "## Findings"):
+            self.assertIn(needle, text)
+
+    def test_change_skill_continues_a_change(self):
+        skill = self.read("SKILL.md")
+        description = frontmatter(skill)["description"]
+        self.assertIn("continue", description)
+        self.assertIn("openspec-continue-change", description)
+        self.assertIn("unless the user names", description)
+        self.assertIn("## Continue a change", skill.splitlines())
+        self.assertIn("approval-status", skill.split("## Continue a change", 1)[1])
+        self.assertLessEqual(len(skill), 6000)
+
+    def test_review_files_stay_out_of_the_change(self):
         for name in CHANGE_FILES:
-            self.assertNotIn("set-current", self.read(name), name)
+            self.assertIsNone(re.search(r"change dir>/design-review", self.read(name)), name)
 
 
 class ChangeSkillFixTest(unittest.TestCase):
@@ -142,3 +174,7 @@ class ChangeSkillFixTest(unittest.TestCase):
     def test_change_skill_yields_to_a_named_openspec_skill(self):
         description = frontmatter(self.read("SKILL.md"))["description"]
         self.assertIn("unless the user names", description)
+
+
+if __name__ == "__main__":
+    unittest.main()

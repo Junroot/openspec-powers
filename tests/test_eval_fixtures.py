@@ -312,9 +312,6 @@ class FixtureTests(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class FillerTests(unittest.TestCase):
     STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
@@ -392,3 +389,7 @@ class FillerTests(unittest.TestCase):
         self.assertTrue(any(re.search(r"SELECT[^\"]*catalog_items", t) for t in texts))
         self.assertTrue(any("categoryService.discountPercent(" in t for t in texts))
         self.assertTrue(any("shelfPriceCalculator.salePriceCents(" in t for t in texts))
+
+
+if __name__ == "__main__":
+    unittest.main()

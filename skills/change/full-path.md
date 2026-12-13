@@ -1,6 +1,6 @@
 # Full path
 
-Six steps. Each one says what to produce and where. `<name>` is the change name and `<change dir>`
+Seven steps. Each one says what to produce and where. `<name>` is the change name and `<change dir>`
 is `openspec/changes/<name>`. `<plugin root>` and the helper are found as `SKILL.md` describes.
 
 ## 1. Interview
@@ -16,7 +16,10 @@ each and keep a list; each one becomes a decision in step 3.
 
 ## 2. Create the change, the proposal and the specs
 
-1. Run `openspec new change <name>`.
+1. Run `openspec new change <name>`, then
+   `python3 "<plugin root>/scripts/osp_cli.py" set-current <name> --path full`. From then on the plugin's
+   hook refuses tasks.md and source edits until step 6 approves the design; design.md, the proposal
+   and the specs stay editable.
 2. Run `openspec instructions proposal --change <name>` and write `<change dir>/proposal.md` the way
    it says.
 3. Run `openspec instructions specs --change <name>` and write the delta specs it asks for under
@@ -78,7 +81,42 @@ them again.
 - **Only the user can answer**, and the answer changes what gets built: ask the user. If no
   answers will come, choose the most reasonable option and record it as a decision.
 
-## 6. Write tasks.md
+## 6. Design review
+
+A fresh reviewer checks the design against the code, and you fix what it finds. The helper allows
+three reviews in one loop.
+
+1. Run `python3 "<plugin root>/scripts/osp_cli.py" review-start <change dir> --new` for the first review
+   of the loop, and the same command without `--new` for each later one. It prints the review
+   file's path and records in the file which version of design.md and the specs it covers.
+2. Dispatch a fresh subagent with the Agent tool on model `opus`. Its prompt is the text of
+   `design-review.md` (in this skill's directory), followed by the change directory path and the
+   review file path, and nothing else: no summary of this conversation, no earlier findings, no
+   view of yours.
+3. Read the review file's last line. On `Verdict: pass`, run
+   `python3 "<plugin root>/scripts/osp_cli.py" approve <change dir>`. If it refuses, do what its message
+   says.
+4. On `Verdict: blocked`, check each finding against the code before acting on it.
+   - Right: fix design.md, and the specs where they are affected, with the Edit tool.
+   - Wrong: write the rebuttal into design.md as a decision or an accepted risk, with the evidence
+     (the code location and what it shows). The next reviewer is fresh and reads only the
+     documents, so a rebuttal that is not written down comes back.
+   - Only the user can settle it (two or more directions, accepting a risk, widening the scope):
+     ask. If no answers will come, choose the most reasonable option and record it as a decision
+     with its reason.
+5. A finding you already fixed or rebutted that comes back (compare with the earlier review files
+   in the same folder): do not fix or rebut it again. Show the user the reviewer's argument and ask
+   how to go on. If no answers will come, stop as in item 7.
+6. Run `check-design` again until it passes, then go back to item 1 for the next round.
+7. When `review-start` says the review limit is reached, stop. Report the open findings, say that
+   the design is not approved and that `python3 "<plugin root>/scripts/osp_cli.py" clear-current` lets
+   the user go on without the gate, and do not write tasks.md. Start a new loop with `--new` only
+   after the user redirects the design.
+
+## 7. Write tasks.md
+
+Run `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>` first. If it does not print
+`fresh`, the design changed after its review or was never approved: go back to step 6.
 
 Run `openspec instructions tasks --change <name>` for the file's place and format. Write
 `<change dir>/tasks.md` from `<plugin root>/templates/tasks.md`, following the tasks part of the

@@ -30,7 +30,8 @@ what you have found. Otherwise stay on this path.
 
 ## 4. Write the change
 
-1. Run `openspec new change <name>`.
+1. Run `openspec new change <name>`, then
+   `python3 "<plugin root>/scripts/osp_cli.py" set-current <name> --path light`.
 2. Run `openspec instructions proposal --change <name>` and write a short `<change dir>/proposal.md`:
    why (step 1's lines), what changes, and the impact (the callers you checked).
 3. Write a short `<change dir>/design.md` with exactly these sections:

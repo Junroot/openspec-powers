@@ -1,13 +1,13 @@
 ---
 name: change
-description: Use when the user asks to propose, plan or make a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ..." or "Use OpenSpec to make this change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change or the general openspec skill whenever a new change is being created, unless the user names one of those skills.
+description: Use when the user asks to propose, plan, make or continue a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ...", "Use OpenSpec to make this change ..." or "Use OpenSpec to continue the change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change, openspec-continue-change or the general openspec skill whenever a change is being created or its design and tasks are being finished, unless the user names one of those skills.
 ---
 
 # openspec-powers: change
 
-Creates an OpenSpec change and takes it through the design stage on one of two paths. The full
-path is for changes whose effects reach beyond one place; the light path is for small, contained
-fixes. This skill ends when tasks.md is written; implementing is a separate step.
+Creates or continues an OpenSpec change and takes it through the design stage on one of two
+paths. The full path is for changes whose effects reach beyond one place; the light path is for
+small, contained fixes. This skill ends when tasks.md is written; implementing is a separate step.
 
 ## Find the helper
 
@@ -21,6 +21,23 @@ python3 "<plugin root>/scripts/osp_cli.py" <command>
 Templates live in `<plugin root>/templates/`. Run everything from the project root (the directory
 that holds `openspec/`). If `python3` is not available, check the headings by hand against the
 template instead and say in the change that the helper could not run.
+
+## Continue a change
+
+When the request names a change that already exists under `openspec/changes/`, do not create it
+again. Read its files and run `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>`,
+then start where this table says:
+
+| The change has | Start at |
+|---|---|
+| no design.md | Choose the path below, keeping the proposal and specs that exist |
+| a design.md without `## Impact Map` | Choose the path. Full: `full-path.md` step 3, keeping what the design says |
+| `## Impact Map`, approval `missing` or `stale` | `full-path.md` step 4, then steps 5 and 6 |
+| approval `fresh` and no tasks.md | `full-path.md` step 7 |
+| tasks.md | Report the change's state and stop: implementing is a separate step |
+
+As soon as the path is known, run
+`python3 "<plugin root>/scripts/osp_cli.py" set-current <name> --path full|light`.
 
 ## Choose the path
 
@@ -63,5 +80,6 @@ the design's fix section on the light path. This holds on both paths and at ever
 Both files name the OpenSpec CLI commands to run, so this skill replaces OpenSpec's propose flow
 for the change; do not load another skill to write the artifacts.
 
-When tasks.md is written, report: the path and its three reasons, the change directory, and every
+When tasks.md is written, or the design review stops, report: the path and its three reasons, the
+change directory, the number of design reviews and the approval state (full path), and every
 choice you recorded for a question that had no answer.
