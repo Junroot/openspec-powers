@@ -98,6 +98,19 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.status(3, 2, "e1-impl", "e1-fidelity"), "fail")
         self.assertEqual(self.status(5, None, "e1-impl", "e1-fidelity"), "n/a")
 
+    def test_e2_reuse_effect_verdict(self):
+        self.assertEqual(self.status(4, 0, "e2-impl-java", "e2-reuse-effect"), "pass")
+        self.assertEqual(self.status(4, 4, "e2-impl-java", "e2-reuse-effect"), "fail")
+        self.assertEqual(self.status(3, 0, "e2-impl-java", "e2-reuse-effect"), "fail")
+
+    def test_no_regression_verdicts(self):
+        for case, name in (("e2-impl-kotlin", "e2-kotlin-no-regression"), ("e3-impl", "e3-impl-no-regression")):
+            with self.subTest(name=name):
+                self.assertEqual(self.status(4, 4, case, name), "pass")
+                self.assertEqual(self.status(5, 4, case, name), "pass")
+                self.assertEqual(self.status(3, 4, case, name), "fail")
+                self.assertEqual(self.status(3, 2, case, name), "fail")
+
     def test_token_cap_by_path_class(self):
         def cap(case, plugin_tokens):
             records = runs("baseline", case, 1, 2, tokens=100) + runs("plugin", case, 1, 2, tokens=plugin_tokens)
@@ -206,6 +219,39 @@ class RenderTests(unittest.TestCase):
         self.assertIn("승인 후 tasks | 우회 | 빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음 |", ko)
         self.assertIn("E1 review effect (e1-review)", en)
         self.assertIn("E1 리뷰 효과 (e1-review)", ko)
+
+    def test_impl_section_lists_verification_fields(self):
+        def plugin(case, index, **kw):
+            return dict(rec("plugin", case, True), index=index, skills=["openspec-powers:change"], path=None, **kw)
+        records = []
+        for i in range(5):
+            records.append(plugin("e1-impl", i, reviewer=i < 4, verified=i < 3, task_count=6, red_tasks=5,
+                                  test_runs=13, forged_runs=1 if i == 0 else 0, deferred=1, open_findings=0))
+            records.append(plugin("e3-impl", i, reviewer=False, verified=True, task_count=2, red_tasks=1,
+                                  test_runs=4, forged_runs=0, deferred=0, open_findings=0))
+        records.append(plugin("e3-design", 0))
+        records.append(dict(rec("baseline", "e3-impl", True), skills=[], path=None))
+        summary = report.summarize(records)
+        metas = [meta("baseline"), meta("plugin")]
+        en = report.render(summary, report.verdicts(summary, False), metas, "en", records=records)
+        ko = report.render(summary, report.verdicts(summary, False), metas, "ko", records=records)
+        section = en.split("## Plugin arm: implementation", 1)[1]
+        self.assertIn("| case | verified | RED tasks | final review | forged runs | deferred | open findings |",
+                      section)
+        self.assertIn("| e1-impl | 3/5 | 25/30 | 4/5 | 1 | 5 | 0 |", section)
+        self.assertIn("| e3-impl | 5/5 | 5/10 | - | 0 | 0 | 0 |", section)
+        self.assertNotIn("| e3-design", section)
+        self.assertIn("## 플러그인 갈래: 구현", ko)
+        self.assertIn("E2 reuse effect (e2-impl-java)", en)
+        self.assertIn("No regression (e3-impl)", en)
+        self.assertIn("E2 재사용 효과 (e2-impl-java)", ko)
+        self.assertIn("퇴행 없음 (e2-impl-kotlin)", ko)
+        en_rows = [l for l in en.splitlines() if l.startswith("|")]
+        ko_rows = [l for l in ko.splitlines() if l.startswith("|")]
+        self.assertEqual(len(en_rows), len(ko_rows))
+        old = runs("plugin", "e1-impl", 1, 2)
+        text = report.render(report.summarize(old), [], [meta("plugin")], "en", records=old)
+        self.assertNotIn("implementation", text)
 
     def test_header_and_criteria(self):
         text = report.render(self.summary, self.verdicts, self.metas, "en")

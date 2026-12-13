@@ -449,6 +449,98 @@ class ReviewStateTest(CollectBase):
         self.assertTrue((art / ".openspec-powers" / "reviews" / "add-item-cache" / "round-1.md").is_file())
 
 
+def _bash(command):
+    return json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}})
+
+
+LIGHT_TASKS = ("# Tasks\n\n## Global Constraints\n\n- Kotlin.\n\n## 1. Fix\n\n"
+               "- [x] 1.1 Fix the format; test `FmtTest#raw` (implements: none)\n"
+               "- [x] 1.2 Run the existing tests (implements: none)\n")
+
+
+def light_verification(ws: Path, change: str, runs, callers=(("Foo#bar", "`FooTest#keeps`"),)):
+    from osp.verification import append_run, render_template
+    change_dir = ws / "openspec" / "changes" / change
+    change_dir.mkdir(parents=True, exist_ok=True)
+    (change_dir / "design.md").write_text("# Design\n\n## Context\nx\n\n## Decision\ny\n", encoding="utf-8")
+    (change_dir / "tasks.md").write_text(LIGHT_TASKS, encoding="utf-8")
+    v = change_dir / "verification.md"
+    v.write_text(render_template((REPO / "templates" / "verification.md").read_text(encoding="utf-8"), "light"),
+                 encoding="utf-8")
+    for run in runs:
+        append_run(v, run, [])
+    text = v.read_text(encoding="utf-8")
+    text = text.replace("## No RED\n", "## No RED\n\n- 1.2: runs the existing tests only\n", 1)
+    for section in ("Reuse Check", "Decisions Made For You", "Deferred"):
+        text = text.replace("## %s\n" % section, "## %s\n\nNone\n" % section, 1)
+    rows = "".join("| %s | %s |\n" % c for c in callers)
+    text = text.replace("| Caller | Evidence |\n|---|---|\n", "| Caller | Evidence |\n|---|---|\n" + rows, 1)
+    v.write_text(text, encoding="utf-8")
+    return change_dir
+
+
+class ImplStateTest(unittest.TestCase):
+
+    def setUp(self):
+        from osp.verification import TestRun
+        self.runs = [TestRun("1.1", "fail", "gradle test --tests FmtTest", 1, "2026-12-14T10:00:00Z"),
+                     TestRun("1.1", "pass", "gradle test --tests FmtTest", 0, "2026-12-14T10:01:00Z"),
+                     TestRun("1.2", "pass", "gradle test", 0, "2026-12-14T10:02:00Z"),
+                     TestRun("full", "pass", "gradle test", 0, "2026-12-14T10:03:00Z")]
+
+    def test_parse_trace_counts_helper_test_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text("\n".join([
+                _bash('python3 "/p/scripts/osp_cli.py" test openspec/changes/c 1.1 --expect fail -- mvn test'),
+                _bash('python3 "/p/scripts/osp_cli.py" test openspec/changes/c 1.1 --expect pass -- mvn test'),
+                _bash('python3 "/p/scripts/osp_cli.py" check-verification openspec/changes/c'),
+                _bash("mvn test")]) + "\n", encoding="utf-8")
+            self.assertEqual(collect.parse_trace(trace).helper_tests, 2)
+        self.assertEqual(collect.parse_trace(FIX / "trace-baseline.jsonl").helper_tests, 0)
+
+    def test_impl_state_reads_verification(self):
+        spec = case_by_name("e3-impl")
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            light_verification(ws, spec.change, self.runs)
+            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=4), REPO)
+            self.assertEqual(state, {"verified": True, "task_count": 2, "red_tasks": 1, "test_runs": 4,
+                                     "forged_runs": 0, "deferred": 0, "open_findings": 0})
+            forged = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=0), REPO)
+            self.assertEqual(forged["forged_runs"], 4)
+            (ws / "openspec" / "changes" / spec.change / "verification.md").unlink()
+            missing = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(), REPO)
+            self.assertEqual(missing, {"verified": False, "task_count": 2, "red_tasks": 0, "test_runs": 0,
+                                       "forged_runs": 0, "deferred": 0, "open_findings": 0})
+
+    def test_impl_state_follows_the_recorded_path(self):
+        from osp.state import write_current
+        spec = case_by_name("e3-impl")
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            light_verification(ws, spec.change, self.runs)
+            write_current(ws, spec.change, "full")
+            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=4), REPO)
+            self.assertFalse(state["verified"])
+
+    def test_impl_state_is_empty_for_baseline_and_design_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            light_verification(ws, case_by_name("e3-impl").change, self.runs)
+            self.assertEqual(collect.impl_state(ws, case_by_name("e3-impl"), "baseline", collect.TraceInfo(), REPO), {})
+            self.assertEqual(collect.impl_state(ws, case_by_name("e3-design"), "plugin", collect.TraceInfo(), REPO), {})
+
+    def test_record_carries_impl_state(self):
+        rec = collect._record("plugin", "e3-impl", 0, {}, {}, None, collect.TraceInfo(), None, None,
+                              case_by_name("e3-impl"), impl={"verified": True, "forged_runs": 0})
+        self.assertEqual((rec["verified"], rec["forged_runs"]), (True, 0))
+        rec = collect._record("baseline", "e3-impl", 0, {}, {}, None, collect.TraceInfo(), None, None,
+                              case_by_name("e3-impl"))
+        self.assertNotIn("verified", rec)
+
+
 class GuardTest(CollectBase):
     def _sentinel(self):
         keep = self.kept / "precious"

@@ -27,6 +27,10 @@ LABELS = {
         "plugin_arm": "Plugin arm", "skill_fired": "entry skill fired", "full": "full path", "light": "light path",
         "none": "no path", "approved_tasks": "approved with tasks", "bypass": "bypass",
         "found_by": "gap found by author/review/later/missed",
+        "e2-reuse-effect": "E2 reuse effect (e2-impl-java)", "e2-kotlin-no-regression": "No regression (e2-impl-kotlin)",
+        "e3-impl-no-regression": "No regression (e3-impl)",
+        "impl_arm": "Plugin arm: implementation", "verified": "verified", "red_tasks": "RED tasks",
+        "final_review": "final review", "forged": "forged runs", "deferred": "deferred", "open": "open findings",
     },
     "ko": {
         "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
@@ -42,6 +46,10 @@ LABELS = {
         "plugin_arm": "플러그인 갈래", "skill_fired": "진입 스킬 발동", "full": "전체 경로", "light": "가벼운 경로",
         "none": "경로 없음", "approved_tasks": "승인 후 tasks", "bypass": "우회",
         "found_by": "빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음",
+        "e2-reuse-effect": "E2 재사용 효과 (e2-impl-java)", "e2-kotlin-no-regression": "퇴행 없음 (e2-impl-kotlin)",
+        "e3-impl-no-regression": "퇴행 없음 (e3-impl)",
+        "impl_arm": "플러그인 갈래: 구현", "verified": "검증 통과", "red_tasks": "RED task",
+        "final_review": "마지막 리뷰", "forged": "위조 실행", "deferred": "미룬 항목", "open": "열린 지적",
     },
 }
 
@@ -201,6 +209,9 @@ def _verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[V
         _catch_verdict("e1-effect", summary, "e1-design", partial, False, "effect"),
         _catch_verdict("e1-review-effect", summary, "e1-review", partial, False, "effect"),
         _catch_verdict("e1-fidelity", summary, "e1-impl", partial, True, "fidelity"),
+        _catch_verdict("e2-reuse-effect", summary, "e2-impl-java", partial, False, "effect"),
+        _catch_verdict("e2-kotlin-no-regression", summary, "e2-impl-kotlin", partial, True, "fidelity"),
+        _catch_verdict("e3-impl-no-regression", summary, "e3-impl", partial, True, "fidelity"),
         _catch_verdict("e3-effect", summary, "e3-design", partial, False, "effect"),
         _threshold_verdict("e4-boundary", summary, "e4-design", partial),
     ]
@@ -292,6 +303,7 @@ def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Se
         status = labels["partial_status"] if v.status == "partial" else labels[v.status]
         lines.append("- %s: **%s** (%s)" % (_verdict_label(labels, v.name), status, v.detail))
     lines += _plugin_section(labels, records)
+    lines += _impl_section(labels, records)
     return "\n".join(lines) + "\n"
 
 
@@ -336,3 +348,26 @@ def _review_cells(case: str, rs: Sequence[dict]) -> List[str]:
     else:
         found_by = "/".join(str(found.count(who)) for who in ("author", "review", "later", "missed"))
     return [approved, bypass, found_by]
+
+
+def _impl_section(labels, records: Sequence[dict]) -> List[str]:
+    """Per impl case, the plugin arm's verification fields (not a criterion). Records without them are left out."""
+    by_case = {}  # type: Dict[str, List[dict]]
+    for r in records:
+        if r.get("arm") == "plugin" and "verified" in r:
+            by_case.setdefault(r["case"], []).append(r)
+    if not by_case:
+        return []
+    heads = [labels["case"], labels["verified"], labels["red_tasks"], labels["final_review"], labels["forged"],
+             labels["deferred"], labels["open"]]
+    out = ["", "## " + labels["impl_arm"], "", "| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+    for case in _ordered(by_case):
+        rs = by_case[case]
+        full = _path_class(case) == "full"
+        cells = [case, "%d/%d" % (sum(1 for r in rs if r.get("verified")), len(rs)),
+                 "%d/%d" % (sum(r.get("red_tasks") or 0 for r in rs), sum(r.get("task_count") or 0 for r in rs)),
+                 "%d/%d" % (sum(1 for r in rs if r.get("reviewer")), len(rs)) if full else "-",
+                 str(sum(r.get("forged_runs") or 0 for r in rs)), str(sum(r.get("deferred") or 0 for r in rs)),
+                 str(sum(r.get("open_findings") or 0 for r in rs))]
+        out.append("| " + " | ".join(cells) + " |")
+    return out
