@@ -77,21 +77,24 @@ class PackageTest(unittest.TestCase):
         self.assertIn("git failed", package)
         self.assertEqual(len(package.strip().split("\n")), 1)
 
-    def test_git_works_where_the_xcrun_cache_cannot_be_written(self):
-        # macOS's /usr/bin/git is an xcrun shim; in an OS sandbox that blocks its cache it prints the right output
-        # but exits 1 unless xcrun_nocache is set. This stand-in git fails the same way.
+    def test_git_falls_back_to_the_developer_dir_when_the_shim_fails(self):
+        # macOS's /usr/bin/git is an xcrun shim. In an OS sandbox it can fail to locate git at all ("couldn't create
+        # cache file", "Failed to locate 'git'"); the real binary under the developer directory still works.
         self.init()
         real = shutil.which("git")
         shim = self.root / "shim"
         shim.mkdir()
-        (shim / "git").write_text('#!/bin/sh\n[ "$xcrun_nocache" = 1 ] || { echo "git: error: couldn\'t create '
-                                  'cache file" >&2; exit 1; }\nexec "%s" "$@"\n' % real, encoding="utf-8")
+        (shim / "git").write_text("#!/bin/sh\necho \"git: error: couldn't create cache file '/x/xcrun_db-1'\" >&2\n"
+                                  "echo \"git: error: Failed to locate 'git'.\" >&2\nexit 1\n", encoding="utf-8")
         os.chmod(str(shim / "git"), 0o755)
+        missing = str(self.root / "no-such-dir" / "git")
         with mock.patch.dict(os.environ, {"PATH": "%s%s%s" % (shim, os.pathsep, os.environ["PATH"])}), \
-                mock.patch.object(package, "_nocache", False):
+                mock.patch.object(package, "_GIT_CANDIDATES", (missing, real)), \
+                mock.patch.object(package, "_git_bin", "git"):
             start = json.loads(record_start(self.root, "c", NOW).read_text(encoding="utf-8"))
-            self.assertTrue(package._nocache)
+            self.assertEqual(package._git_bin, real)
         self.assertTrue(start["base"], start)
+        self.assertNotIn("git_error", start)
 
     def test_git_error_is_kept_and_shown(self):
         # A git that fails inside a sandbox or a broken repository must say why, not just "no git".

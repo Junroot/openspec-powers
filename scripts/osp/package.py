@@ -31,26 +31,37 @@ def start_path(root: Path, change: str) -> Path:
     return Path(root) / STATE_DIR / START_DIR / ("%s.json" % change)
 
 
-# macOS's /usr/bin/git is an xcrun shim. In an OS sandbox that blocks its cache directory it still runs git but
-# exits 1 with "couldn't create cache file". xcrun_nocache skips the cache at about 2 s a call, so it is used only
-# after such a failure, and then for the rest of the process. Other systems never see the error.
-_XCRUN_CACHE_ERROR = "couldn't create cache file"
-_nocache = False
+# macOS's /usr/bin/git is an xcrun shim. Inside an OS sandbox it can fail to find git at all ("couldn't create
+# cache file", "Failed to locate 'git'") while the real binary under a developer directory runs fine. After such
+# a failure the helper uses the first of those binaries that exists, for the rest of the process.
+_SHIM_ERRORS = ("couldn't create cache file", "Failed to locate 'git'", "xcrun: error", "xcode-select")
+_GIT_CANDIDATES = ("/Library/Developer/CommandLineTools/usr/bin/git",
+                   "/Applications/Xcode.app/Contents/Developer/usr/bin/git")
+_git_bin = "git"
 
 
-def _git_once(root: Path, args: List[str], nocache: bool):
-    env = dict(os.environ, xcrun_nocache="1") if nocache else None
-    return subprocess.run(["git"] + args, cwd=str(root), capture_output=True, timeout=60, env=env)
+def _git_once(git: str, root: Path, args: List[str]):
+    return subprocess.run([git] + args, cwd=str(root), capture_output=True, timeout=60)
+
+
+def _developer_gits() -> List[str]:
+    developer_dir = os.environ.get("DEVELOPER_DIR")
+    found = [os.path.join(developer_dir, "usr", "bin", "git")] if developer_dir else []
+    return [g for g in found + list(_GIT_CANDIDATES) if os.path.isfile(g) and os.access(g, os.X_OK)]
 
 
 def _git_run(root: Path, args: List[str]) -> Tuple[Optional[str], str]:
     """(stdout, "") of a git command run in root, or (None, why) when git is missing or the command fails."""
-    global _nocache
+    global _git_bin
     try:
-        done = _git_once(root, args, _nocache)
-        if done.returncode != 0 and not _nocache and _XCRUN_CACHE_ERROR in done.stderr.decode("utf-8", "replace"):
-            _nocache = True
-            done = _git_once(root, args, True)
+        done = _git_once(_git_bin, root, args)
+        if done.returncode != 0 and _git_bin == "git" and any(
+                e in done.stderr.decode("utf-8", "replace") for e in _SHIM_ERRORS):
+            for git in _developer_gits():
+                retry = _git_once(git, root, args)
+                if not any(e in retry.stderr.decode("utf-8", "replace") for e in _SHIM_ERRORS):
+                    _git_bin, done = git, retry
+                    break
     except (OSError, subprocess.SubprocessError) as e:
         return None, str(e) or type(e).__name__
     if done.returncode != 0:
