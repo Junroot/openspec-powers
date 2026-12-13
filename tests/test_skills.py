@@ -138,6 +138,8 @@ class ChangeSkillTest(unittest.TestCase):
         for needle in ("Verdict: pass", "Verdict: blocked", "Critical", "High", "How found", "Impact Map",
                        "disprove", "## Findings"):
             self.assertIn(needle, text)
+        # Each round reviews afresh: earlier rounds' findings and copies sit next to the review file.
+        self.assertIn("Do not open other files in the review file's folder", text)
 
     def test_change_skill_continues_a_change(self):
         skill = self.read("SKILL.md")

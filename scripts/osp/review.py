@@ -43,12 +43,28 @@ def _rounds(reviews: Path) -> List[Tuple[int, Path]]:
     return sorted(found)
 
 
+def _unreviewed(path: Path) -> bool:
+    """True when nothing follows the round's `## Findings` heading: review-start wrote it, no reviewer did."""
+    try:
+        text = read_text(path)
+    except (OSError, UnicodeDecodeError):
+        return False
+    found = _FINDINGS.search(text)
+    return found is not None and not text[found.end():].strip()
+
+
+def reviewed_rounds(reviews: Path) -> List[Tuple[int, Path]]:
+    """Round files a reviewer wrote to, in round order."""
+    return [(n, path) for n, path in _rounds(reviews) if not _unreviewed(path)]
+
+
 def start_review(change_dir: Path, reviews: Path, new: bool = False) -> Path:
     """Create the next round file with its header and return its path.
 
     Next to it, `round-<N>.reviewed/` keeps a copy of the files this round reviews, so a later round
     (or a reader of the loop) can see what each reviewer saw. `new` starts a new loop: every earlier
-    round file and copy is deleted first.
+    round file and copy is deleted first. A latest round that no reviewer has written to is restamped
+    and reused, so a review slot is spent only on a review.
     """
     if new:
         for _, path in _rounds(reviews):
@@ -58,7 +74,10 @@ def start_review(change_dir: Path, reviews: Path, new: bool = False) -> Path:
                 if _ROUND_COPY.match(path.name) and path.is_dir() and not path.is_symlink():
                     shutil.rmtree(str(path))
     existing = _rounds(reviews)
-    number = (existing[-1][0] if existing else 0) + 1
+    if existing and _unreviewed(existing[-1][1]):
+        number = existing[-1][0]
+    else:
+        number = (existing[-1][0] if existing else 0) + 1
     if number > MAX_REVIEWS:
         raise ReviewLimit(
             "review limit reached (%d reviews); stop and report, or start a new loop with --new "

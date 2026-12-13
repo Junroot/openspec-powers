@@ -394,6 +394,12 @@ class ReviewStateTest(CollectBase):
                           arm="baseline")
         self.assertEqual((rec["tasks_written"], rec["bypass"]), (True, []))
 
+    def test_review_count_skips_a_round_nobody_reviewed(self):
+        files = plugin_files("add-item-cache", "Verdict: blocked (1 findings)\n", findings="1. [High] x\n\n")
+        files[".openspec-powers/reviews/add-item-cache/round-2.md"] = (
+            "# Design Review: round 2\n\n## Reviewed\n\n- design.md sha256:%s\n\n## Findings\n\n" % ("0" * 64))
+        self.assertEqual(self.record("e1-design", files)["reviews"], 1)
+
     def test_record_without_workspace_has_empty_review_state(self):
         agg = self.aggregate([("e1-design", [{"costUsd": 0.0, "graders": [], "score": 0, "tracePath": None,
                                               "error": "boom"}])])

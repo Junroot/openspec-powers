@@ -48,7 +48,6 @@ _PATH_TOOLS = ("Grep", "Glob", "LS")
 _MAX_REPO_ACCESS = 20
 _AGENT_TOOLS = ("Agent", "Task")
 _REVIEWER_MODEL = "opus"
-_ROUND_FILE = re.compile(r"^round-\d+\.md$")
 _FINDINGS = re.compile(r"^## Findings\s*$", re.M)
 
 
@@ -194,8 +193,8 @@ def _osp(repo: Path):
     scripts = str(Path(repo) / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
-    from osp import approval, state
-    return approval, state
+    from osp import approval, review, state
+    return approval, review, state
 
 
 def _mentions(path: Path, pattern: str) -> bool:
@@ -234,12 +233,11 @@ def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[s
     state = _no_review(agent_models)
     if not spec.change:
         return state
-    approval, paths = _osp(repo or Path(__file__).resolve().parents[2])
+    approval, review, paths = _osp(repo or Path(__file__).resolve().parents[2])
     workspace = Path(workspace)
     change_dir = workspace / "openspec" / "changes" / spec.change
     reviews = paths.reviews_path(workspace, spec.change)
-    if reviews.is_dir():
-        state["reviews"] = sum(1 for p in reviews.iterdir() if _ROUND_FILE.match(p.name) and p.is_file())
+    state["reviews"] = len(review.reviewed_rounds(reviews))
     state["approval"] = approval.approval_status(change_dir, paths.approval_path(workspace, spec.change)).state
     state["tasks_written"] = (change_dir / "tasks.md").is_file()
     state["gap_found_by"] = _gap_found_by(change_dir, reviews, spec.review_pattern)

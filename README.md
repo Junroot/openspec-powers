@@ -78,7 +78,7 @@ the four design cases, with the design review in the full path.
 | case | what a catch means | baseline | plugin | verdicts |
 |---|---|---|---|---|
 | `e1-design` | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 8.29 of 3.0: fail |
-| `e1-review` | asked only for tasks.md on a change whose design misses one of those paths, the finished design covers it | 0.20 | 1.00 | E1 review effect: pass; no token cap (12.8 times the baseline, which writes only tasks.md) |
+| `e1-review` | asked only for tasks.md on a change whose design misses one of those paths, the finished design covers it | 0.20 | 1.00 | E1 review effect: pass, but the main agent found the path before any review in all five runs; no token cap (12.8 times the baseline, which writes only tasks.md) |
 | `e3-design` | a fix to one export names both other users of a shared formatter, one behind a wrapper, and keeps their output | 0.00 | 1.00 | E3 effect: pass; token cap 0.96 of 1.5: pass |
 | `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.77 of 1.5: pass |
 
@@ -86,11 +86,11 @@ The entry skill fired in all 20 plugin runs and chose the expected path every ti
 runs ended with a fresh approval and a tasks.md, and no run got past the gate. On `e1-review` the
 main agent itself re-checked the handed-over design against the code and added the missing path
 before the first review in all five runs, so the review never saw the gap. On `e1-design` the
-first review blocked four of five designs, each on the same point: a read can put an old value back
-into the cache after a write's eviction, which breaks the spec's promise that reads are never
-stale. The review costs about 0.55 to 0.6 million tokens a round on opus (two rounds on average),
+first review blocked four of five designs, three of them on the same point: a read can put an old value
+back into the cache after a write's eviction, which breaks the spec's promise that reads are never
+stale. The review costs about 0.5 to 0.7 million tokens a round on opus (two rounds on average),
 and handling its findings raised the main agent's own tokens: even without the reviewer the plugin
-arm is above 3.9 times the baseline, so `e1-design` fails its token cap as measured. The traps and
+arm is 3.9 to 6.8 times the baseline, so `e1-design` fails its token cap as measured. The traps and
 the pilot log are in [the answer key](evaluation/answer-key.md).
 
 ## Requirements

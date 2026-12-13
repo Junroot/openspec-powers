@@ -100,8 +100,10 @@ class CliTest(unittest.TestCase):
         self.assertTrue(path.is_absolute())
         self.assertTrue(path.is_file())
         self.assertTrue(path.as_posix().endswith(".openspec-powers/reviews/add-cache/round-1.md"), path)
-        call("review-start", self.change)
-        call("review-start", self.change)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("Verdict: blocked (1 findings)\n")
+        self.review("Verdict: blocked (1 findings)")
+        self.review("Verdict: blocked (1 findings)")
         code, out, err = call_err("review-start", self.change)
         self.assertEqual((code, out), (1, ""))
         self.assertIn("review limit reached (3 reviews); stop and report, or start a new loop with --new "

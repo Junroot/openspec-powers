@@ -13,7 +13,9 @@ gets wrong before anyone builds from it. Your input is the path of a change dire
 ## What to read
 
 Read `proposal.md`, every file under `specs/`, and `design.md` in the change directory. Do not read
-`tasks.md` or other changes. Read the project's source code as far as the checks below need.
+`tasks.md` or other changes. Do not open other files in the review file's folder: earlier rounds'
+findings and copies are not your input, and this round reviews the design afresh. Read the
+project's source code as far as the checks below need.
 
 ## What to check, in this order
 
