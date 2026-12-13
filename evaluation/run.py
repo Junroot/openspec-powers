@@ -265,7 +265,8 @@ def report_runs(args, out=print) -> int:
             cases = sorted({r.get("case") for _, rs, _ in parts for r in rs})
             try:
                 meta, recs = report_mod.merge_parts(arm, [(m, rs) for m, rs, _ in parts],
-                                                    inputs_mod.input_hashes(REPO, cases))
+                                                    inputs_mod.input_hashes(REPO, cases),
+                                                    allow_mixed_claude=getattr(args, "allow_mixed_claude", False))
             except ValueError as exc:
                 out("report: cannot merge arm %s from %s: %s" % (arm, ", ".join(n for _, _, n in parts), exc))
                 return 1
@@ -275,6 +276,8 @@ def report_runs(args, out=print) -> int:
         copies.append(("%s.meta.json" % arm, json.dumps(meta, indent=2) + "\n"))
     summary = report_mod.summarize(records)
     incomparable = report_mod.comparability(metas)
+    if getattr(args, "allow_mixed_claude", False):
+        incomparable = [f for f in incomparable if f != "claude_version"]
     verdict_list = report_mod.verdicts(summary, any(m.get("partial") for m in metas), incomparable)
     outputs = [("summary.md", report_mod.render(summary, verdict_list, metas, "en", incomparable, records)),
                ("summary.ko.md", report_mod.render(summary, verdict_list, metas, "ko", incomparable, records))] + copies
@@ -311,6 +314,8 @@ def main(argv=None, run=subprocess.run, out=print) -> int:
     rep = sub.add_parser("report", help="summarize run dirs against the spec 6.9 criteria")
     rep.add_argument("run_dirs", nargs="+", metavar="run_dir")
     rep.add_argument("--out", required=True, help="output directory, e.g. evaluation/records/<date>-<arm>")
+    rep.add_argument("--allow-mixed-claude", action="store_true",
+                     help="compare runs made on different Claude Code versions; the summary names every version")
     args = parser.parse_args(argv)
     if args.command == "report":
         return report_runs(args, out=out)

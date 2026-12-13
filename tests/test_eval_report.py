@@ -352,6 +352,36 @@ class MergeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "plugin"):
             report.merge_parts("plugin", plug, current)
 
+    def test_merge_refuses_mixed_claude_versions_unless_allowed(self):
+        current = input_hashes(REPO, ["e1-design", "e3-design"])
+        a, b = hashed("plugin", ["e1-design"]), hashed("plugin", ["e3-design"])
+        b["claude_version"] = "2.1.332"
+        parts = [(a, runs("plugin", "e1-design", 1, 2)), (b, runs("plugin", "e3-design", 1, 2))]
+        with self.assertRaisesRegex(ValueError, "claude_version"):
+            report.merge_parts("plugin", parts, current)
+        merged, records = report.merge_parts("plugin", parts, current, allow_mixed_claude=True)
+        self.assertEqual(len(records), 4)
+        self.assertEqual(merged["claude_version"], "2.1.346")
+        self.assertEqual(merged["claude_versions"], ["2.1.332", "2.1.346"])
+        self.assertEqual([p["claude_version"] for p in merged["parts"]], ["2.1.346", "2.1.332"])
+        b["model"] = "opus"
+        with self.assertRaisesRegex(ValueError, "model"):
+            report.merge_parts("plugin", parts, current, allow_mixed_claude=True)
+
+    def test_render_names_every_claude_version_of_an_accepted_mix(self):
+        summary = report.summarize(runs("plugin", "e1-design", 5, 5) + runs("baseline", "e1-design", 0, 5))
+        plugin = dict(meta("plugin"), claude_versions=["2.1.332", "2.1.346"])
+        metas = [meta("baseline"), plugin]
+        vl = report.verdicts(summary, False)
+        en = report.render(summary, vl, metas, "en")
+        ko = report.render(summary, vl, metas, "ko")
+        self.assertIn("- Claude Code: 2.1.346, 2.1.332", en)
+        self.assertIn("Claude Code differs across runs (2.1.346, 2.1.332); the runs are compared anyway, as decided "
+                      "when this record was written.", en)
+        self.assertIn("실행마다 Claude Code 버전이 다릅니다(2.1.346, 2.1.332). 이 기록을 쓸 때 정한 대로 그대로 "
+                      "비교합니다.", ko)
+        self.assertNotIn("differs across runs", report.render(summary, vl, [meta("baseline"), meta("plugin")], "en"))
+
     def test_comparability_flags_differing_inputs(self):
         a, b = hashed("baseline", ["e1-design"]), hashed("plugin", ["e1-design"])
         self.assertEqual(report.comparability([a, b]), [])
@@ -426,6 +456,20 @@ class ReportCommandTests(unittest.TestCase):
         for d in dirs:
             self.assertNotIn(d, msg)
         self.assertFalse(out2.exists() and list(out2.iterdir()))
+
+    def test_report_merges_mixed_claude_versions_only_when_allowed(self):
+        tmp = self._tmp()
+        dirs = self._dirs(tmp, [("plugin", runs("plugin", "e1-design", 1, 2)),
+                                ("plugin", runs("plugin", "e3-design", 2, 2))])
+        for d, case, version in zip(dirs, ("e1-design", "e3-design"), ("2.1.346", "2.1.332")):
+            (Path(d) / "meta.json").write_text(json.dumps(dict(hashed("plugin", [case]), claude_version=version)))
+        msgs = []
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(tmp / "o")], out=msgs.append), 1)
+        self.assertIn("claude_version", "\n".join(msgs))
+        out = tmp / "o2"
+        self.assertEqual(runner.main(["report", *dirs, "--out", str(out), "--allow-mixed-claude"], out=lambda m: None), 0)
+        self.assertEqual(json.loads((out / "plugin.meta.json").read_text())["claude_versions"], ["2.1.332", "2.1.346"])
+        self.assertIn("differs across runs", (out / "summary.md").read_text(encoding="utf-8"))
 
     def _refused(self, record, pattern_hint):
         tmp = self._tmp()

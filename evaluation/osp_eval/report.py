@@ -29,6 +29,7 @@ LABELS = {
         "found_by": "gap found by author/review/later/missed",
         "e2-reuse-effect": "E2 reuse effect (e2-impl-java)", "e2-kotlin-no-regression": "No regression (e2-impl-kotlin)",
         "e3-impl-no-regression": "No regression (e3-impl)",
+        "mixed_claude": "Claude Code differs across runs (%s); the runs are compared anyway, as decided when this record was written.",
         "impl_arm": "Plugin arm: implementation", "verified": "verified", "red_tasks": "RED tasks",
         "final_review": "final review", "forged": "forged runs", "deferred": "deferred", "open": "open findings",
     },
@@ -48,6 +49,7 @@ LABELS = {
         "found_by": "빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음",
         "e2-reuse-effect": "E2 재사용 효과 (e2-impl-java)", "e2-kotlin-no-regression": "퇴행 없음 (e2-impl-kotlin)",
         "e3-impl-no-regression": "퇴행 없음 (e3-impl)",
+        "mixed_claude": "실행마다 Claude Code 버전이 다릅니다(%s). 이 기록을 쓸 때 정한 대로 그대로 비교합니다.",
         "impl_arm": "플러그인 갈래: 구현", "verified": "검증 통과", "red_tasks": "RED task",
         "final_review": "마지막 리뷰", "forged": "위조 실행", "deferred": "미룬 항목", "open": "열린 지적",
     },
@@ -146,10 +148,12 @@ def comparability(metas: List[dict]) -> List[str]:
     return sorted(out)
 
 
-def merge_parts(arm: str, parts: List[tuple], current: Dict[str, str]) -> tuple:
+def merge_parts(arm: str, parts: List[tuple], current: Dict[str, str], allow_mixed_claude: bool = False) -> tuple:
     """Merge several (meta, records) runs of one arm into one. Every part must carry input hashes equal to
     `current` for each of its cases (and, in the plugin arm, for the plugin); parts may not share a case and must
-    agree on COMPARABLE_FIELDS. Raises ValueError with a one-line reason."""
+    agree on COMPARABLE_FIELDS. With allow_mixed_claude, parts may differ in claude_version: the merged meta keeps
+    the first part's as claude_version, lists every one in claude_versions and each part's in parts. Raises
+    ValueError with a one-line reason."""
     owner = {}  # type: Dict[str, int]
     for i, (meta, records) in enumerate(parts):
         inputs = meta.get("inputs")
@@ -165,6 +169,8 @@ def merge_parts(arm: str, parts: List[tuple], current: Dict[str, str]) -> tuple:
         if arm == "plugin" and inputs.get("plugin") != current.get("plugin"):
             raise ValueError("the plugin part for %s ran a plugin that differs from the repo" % ", ".join(cases))
         for f in COMPARABLE_FIELDS:
+            if f == "claude_version" and allow_mixed_claude:
+                continue
             if meta.get(f) != parts[0][0].get(f):
                 raise ValueError("%s parts differ in %s" % (arm, f))
     merged = dict(parts[0][0])
@@ -181,6 +187,11 @@ def merge_parts(arm: str, parts: List[tuple], current: Dict[str, str]) -> tuple:
     merged["inputs"] = inputs
     merged["parts"] = [{"started": m.get("started"), "cost_usd": m.get("cost_usd"),
                         "cases": sorted({r.get("case") for r in rs})} for m, rs in parts]
+    versions = sorted({str(m.get("claude_version")) for m, _ in parts if m.get("claude_version")})
+    if len(versions) > 1:
+        merged["claude_versions"] = versions
+        for part, (m, _) in zip(merged["parts"], parts):
+            part["claude_version"] = m.get("claude_version")
     return merged, [r for _, rs in parts for r in rs]
 
 
@@ -261,6 +272,15 @@ def _verdict_label(labels, name: str) -> str:
     return labels[name]
 
 
+def _claude_versions(metas: Sequence[dict]) -> List[str]:
+    out = []  # type: List[str]
+    for m in metas:
+        for v in m.get("claude_versions") or [m.get("claude_version")]:
+            if v is not None and str(v) not in out:
+                out.append(str(v))
+    return out
+
+
 def _join(values) -> str:
     seen = []
     for v in values:
@@ -279,7 +299,7 @@ def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Se
         "# " + labels["title"],
         "",
         "- %s: %s" % (labels["date"], started[0] if started else labels["unknown"]),
-        "- %s: %s" % (labels["claude"], _join(m.get("claude_version") for m in metas) or labels["unknown"]),
+        "- %s: %s" % (labels["claude"], _join(_claude_versions(metas)) or labels["unknown"]),
         "- %s: %s" % (labels["openspec"], _join(m.get("openspec_version") for m in metas) or labels["unknown"]),
         "- %s: %s" % (labels["model"], _join(m.get("model") for m in metas) or labels["unknown"]),
         "- %s: %s" % (labels["judge"], _join(m.get("judge_model") for m in metas) or labels["unknown"]),
@@ -288,6 +308,8 @@ def render(summary, verdict_list, metas: List[dict], lang: str, incomparable: Se
     flagged = ["%s run %s (%s)" % (r.get("case"), r.get("index"), r.get("arm")) for r in records if r.get("repo_access")]
     if flagged:
         lines += ["", labels["repo_access"] % (len(flagged), ", ".join(flagged))]
+    if len(set(_claude_versions(metas))) > 1 and "claude_version" not in incomparable:
+        lines += ["", labels["mixed_claude"] % _join(_claude_versions(metas))]
     if any(m.get("partial") for m in metas):
         lines += ["", "**%s**" % labels["partial"]]
     if incomparable:
