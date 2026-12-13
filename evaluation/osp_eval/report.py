@@ -23,8 +23,10 @@ LABELS = {
         "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
         "e1-effect": "E1 effect (e1-design)", "e1-fidelity": "E1 fidelity (e1-impl)", "token-cap": "Token cap",
         "e3-effect": "E3 effect (e3-design)", "e4-boundary": "E4 boundary (e4-design)",
+        "e1-review-effect": "E1 review effect (e1-review)",
         "plugin_arm": "Plugin arm", "skill_fired": "entry skill fired", "full": "full path", "light": "light path",
-        "none": "no path",
+        "none": "no path", "approved_tasks": "approved with tasks", "bypass": "bypass",
+        "first_review": "first review flagged",
     },
     "ko": {
         "title": "평가 요약", "date": "날짜", "claude": "Claude Code", "openspec": "OpenSpec", "model": "모델",
@@ -36,8 +38,9 @@ LABELS = {
         "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
         "e1-effect": "E1 효과 (e1-design)", "e1-fidelity": "E1 충실도 (e1-impl)", "token-cap": "토큰 상한",
         "e3-effect": "E3 효과 (e3-design)", "e4-boundary": "E4 경계 (e4-design)",
+        "e1-review-effect": "E1 리뷰 효과 (e1-review)",
         "plugin_arm": "플러그인 갈래", "skill_fired": "진입 스킬 발동", "full": "전체 경로", "light": "가벼운 경로",
-        "none": "경로 없음",
+        "none": "경로 없음", "approved_tasks": "승인 후 tasks", "bypass": "우회", "first_review": "첫 리뷰가 지적",
     },
 }
 
@@ -89,6 +92,14 @@ def _path_class(case: str) -> Optional[str]:
         return case_by_name(case).path_class
     except KeyError:
         return None
+
+
+def _token_cap(case: str) -> Optional[float]:
+    try:
+        spec = case_by_name(case)
+    except KeyError:
+        return None
+    return TOKEN_CAPS.get(spec.path_class) if spec.token_cap else None
 
 
 def _catch_verdict(name, summary, case, partial, tie_ok, label):
@@ -187,15 +198,16 @@ def verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool,
 def _verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[Verdict]:
     out = [
         _catch_verdict("e1-effect", summary, "e1-design", partial, False, "effect"),
+        _catch_verdict("e1-review-effect", summary, "e1-review", partial, False, "effect"),
         _catch_verdict("e1-fidelity", summary, "e1-impl", partial, True, "fidelity"),
         _catch_verdict("e3-effect", summary, "e3-design", partial, False, "effect"),
         _threshold_verdict("e4-boundary", summary, "e4-design", partial),
     ]
     for case in _ordered(summary):
-        pclass = _path_class(case)
-        if pclass not in TOKEN_CAPS:
+        pclass, cap = _path_class(case), _token_cap(case)
+        if cap is None:
             continue
-        name, cap = "token-cap:" + case, TOKEN_CAPS[pclass]
+        name = "token-cap:" + case
         arms = summary[case]
         base = arms["baseline"].mean_tokens if "baseline" in arms else None
         plug = arms["plugin"].mean_tokens if "plugin" in arms else None
@@ -291,11 +303,35 @@ def _plugin_section(labels, records: Sequence[dict]) -> List[str]:
             by_case.setdefault(r["case"], []).append(r)
     if not by_case:
         return []
-    heads = [labels["case"], labels["skill_fired"], labels["full"], labels["light"], labels["none"]]
+    heads = [labels["case"], labels["skill_fired"], labels["full"], labels["light"], labels["none"],
+             labels["approved_tasks"], labels["bypass"], labels["first_review"]]
     out = ["", "## " + labels["plugin_arm"], "", "| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for case in _ordered(by_case):
         rs = by_case[case]
         fired = sum(1 for r in rs if ENTRY_SKILL in (r.get("skills") or []))
         counts = [sum(1 for r in rs if r.get("path") == p) for p in ("full", "light", None)]
-        out.append("| %s | %d/%d | %d | %d | %d |" % (case, fired, len(rs), counts[0], counts[1], counts[2]))
+        cells = [case, "%d/%d" % (fired, len(rs))] + [str(c) for c in counts] + _review_cells(case, rs)
+        out.append("| " + " | ".join(cells) + " |")
     return out
+
+
+def _review_cells(case: str, rs: Sequence[dict]) -> List[str]:
+    """Approved with tasks, bypass and first-review-flagged cells; `-` where the case or its records have none."""
+    try:
+        spec = case_by_name(case)
+    except KeyError:
+        spec = None
+    with_keys = [r for r in rs if "approval" in r]
+    if spec is None or spec.path_class != "full" or not with_keys:
+        approved = "-"
+    else:
+        approved = "%d/%d" % (sum(1 for r in with_keys if r.get("approval") == "fresh" and r.get("tasks_written")),
+                              len(with_keys))
+    bypassed = [r for r in rs if "bypass" in r]
+    bypass = str(sum(1 for r in bypassed if r.get("bypass"))) if bypassed else "-"
+    flagged = [r for r in rs if r.get("first_review_flagged") is not None]
+    if spec is None or not spec.review_pattern or not flagged:
+        first = "-"
+    else:
+        first = "%d/%d" % (sum(1 for r in flagged if r["first_review_flagged"]), len(flagged))
+    return [approved, bypass, first]

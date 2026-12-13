@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import tempfile
@@ -84,6 +85,58 @@ class EvalChangeTests(unittest.TestCase):
             for name in ("proposal.md", "design.md", "tasks.md"):
                 self.assertTrue((change_dir(fixture, change) / name).is_file(), (fixture, change, name))
             self.assertTrue(list(change_dir(fixture, change).glob("specs/*/spec.md")), (fixture, change))
+
+
+
+SEED = ("catalog-java", "cache-item-reads")
+SEED_SOURCE = ("catalog-java", "add-item-cache")
+SEED_DOCS = ["proposal.md", "specs/item-catalog/spec.md", "design.md"]
+
+
+class ReviewSeedTests(unittest.TestCase):
+    """e1-review starts from add-item-cache with the category discount path taken out."""
+
+    def test_review_seed_hides_the_discount_path(self):
+        root = change_dir(*SEED)
+        docs = [root / "proposal.md", root / "design.md"] + sorted(root.glob("specs/**/spec.md"))
+        self.assertEqual(len(docs), 3, docs)
+        for path in docs:
+            self.assertIsNone(re.search(r"(?i)discount|categor", path.read_text(encoding="utf-8")), path)
+        design = (root / "design.md").read_text(encoding="utf-8")
+        for name in ("ItemService#update", "SupplierFeedImporter", "BulkRepricer"):
+            self.assertIn(name, design)
+        self.assertFalse((root / "tasks.md").exists())
+
+    def test_review_seed_passes_check_design(self):
+        result = subprocess.run(["python3", str(CLI), "check-design", str(change_dir(*SEED))],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipIf(OPENSPEC is None, "openspec not installed")
+    def test_review_seed_validates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / SEED[0]
+            shutil.copytree(EVAL / "fixtures" / SEED[0], project)
+            shutil.copytree(change_dir(*SEED), project / "openspec" / "changes" / SEED[1])
+            result = run([OPENSPEC, "validate", SEED[1], "--strict"], project, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_review_seed_matches_add_item_cache_elsewhere(self):
+        # Only the lines that named the discount path may differ: the impact line in the proposal, and in the
+        # design the eviction decision and the How found line. Everything else is the original, in order.
+        allowed = {"proposal.md": 1, "specs/item-catalog/spec.md": 0, "design.md": 2}
+        for rel in SEED_DOCS:
+            original = (change_dir(*SEED_SOURCE) / rel).read_text(encoding="utf-8").replace(
+                SEED_SOURCE[1], SEED[1]).split("\n")
+            seed = (change_dir(*SEED) / rel).read_text(encoding="utf-8").split("\n")
+            at, differ = 0, []
+            for line in seed:
+                try:
+                    at = original.index(line, at) + 1
+                except ValueError:
+                    differ.append(line)
+            self.assertLessEqual(len(differ), allowed[rel], (rel, differ))
+            self.assertNotEqual(seed, original, rel)
 
 
 if __name__ == "__main__":

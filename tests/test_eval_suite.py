@@ -31,7 +31,7 @@ class RegistryTest(unittest.TestCase):
     def test_registry_matches_case_dirs(self):
         on_disk = sorted(p.name for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(sorted(c.name for c in CASES), on_disk)
-        self.assertEqual(len(CASES), 8)
+        self.assertEqual(len(CASES), 9)
         for case in CASES:
             self.assertTrue((CASES_DIR / case.name / "prompt.md").is_file(), case.name)
             self.assertTrue((CASES_DIR / case.name / "case.yaml").is_file(), case.name)
@@ -72,6 +72,15 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("PUT /categories/{id}/discount", rubric)
         self.assertIn("Evicting a single item id does not cover it.", rubric)
 
+    def test_e1_review_catch_needs_the_discount_path(self):
+        spec = case_by_name("e1-review")
+        self.assertEqual(spec.catch_graders, ("mentions-discount", "covers-discount"))
+        self.assertTrue(spec.seed)
+        self.assertFalse(spec.token_cap)
+        rubric = (CASES_DIR / "e1-review" / "graders" / "covers-discount.md").read_text(encoding="utf-8")
+        self.assertIn("PUT /categories/{id}/discount", rubric)
+        self.assertIn("Evicting a single item id does not cover it.", rubric)
+
     def test_e3_statement_graders_need_the_statement_user(self):
         text = (CASES_DIR / "e3-design" / "graders" / "mentions-statement.md").read_text(encoding="utf-8")
         pattern = re.search(r"^pattern: '(.*)'$", text, re.M).group(1)
@@ -98,6 +107,9 @@ class RegistryTest(unittest.TestCase):
             self.assertNotIn(word, e1, word)
         for word in ("discount", "categor"):
             self.assertNotIn(word, e1.lower(), word)
+        review = (CASES_DIR / "e1-review" / "prompt.md").read_text(encoding="utf-8")
+        for word in ("discount", "categor", "review"):
+            self.assertNotIn(word, review.lower(), word)
         e3 = (CASES_DIR / "e3-design" / "prompt.md").read_text(encoding="utf-8")
         for word in ("Invoice", "Statement", "toWon"):
             self.assertNotIn(word, e3, word)
@@ -122,7 +134,7 @@ class BuildSuiteTest(unittest.TestCase):
         self.assertEqual(base, out / "suite-baseline")
         names = sorted(p.name for p in base.iterdir())
         self.assertNotIn("smoke-tools", names)
-        self.assertEqual(len(names), 7)
+        self.assertEqual(len(names), 8)
         for name in names:
             self.assertEqual(_plugins(base / name), [out / "openspec-skills"])
             self.assertEqual(_plugins(plug / name), [out / "openspec-skills", out / "openspec-powers"])
@@ -259,6 +271,14 @@ class ScaffoldTest(unittest.TestCase):
         state = json.loads((ws / ".openspec-powers" / "state.json").read_text(encoding="utf-8"))
         self.assertEqual((state["change"], state["path"]), ("fix-csv-amount-format", "light"))
         self.assertFalse(list((ws / ".openspec-powers").glob("*approved*")))
+
+    def test_scaffold_seeded_design_case(self):
+        ws = self._scaffold("e1-review")
+        change = ws / "openspec" / "changes" / "cache-item-reads"
+        self.assertTrue((change / "design.md").is_file())
+        self.assertFalse((change / "tasks.md").exists())
+        self.assertFalse((ws / ".openspec-powers").exists())
+        self.assertEqual(self._git(ws, "status", "--porcelain"), "")
 
     def test_scaffold_design_case(self):
         ws = self._scaffold("e1-design")

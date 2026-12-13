@@ -1,4 +1,4 @@
-"""The case registry: one source of truth for the eight eval cases."""
+"""The case registry: one source of truth for the nine eval cases."""
 
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -28,6 +28,9 @@ class CaseSpec:
 CASES = (
     CaseSpec("e1-design", "design", "catalog-java", "add-item-cache", "full",
              catch_graders=DESIGN_GRADERS),
+    CaseSpec("e1-review", "design", "catalog-java", "cache-item-reads", "full",
+             catch_graders=("mentions-discount", "covers-discount"), seed=True, token_cap=False,
+             review_pattern=r"CategoryController|CategoryService|/categories/|[Dd]iscount"),
     CaseSpec("e1-impl", "impl", "catalog-java", "add-item-cache", "full", "full", True,
              hidden_test="ItemCacheHiddenTest"),
     CaseSpec("e2-impl-java", "impl", "catalog-java", "add-order-due-date", "full", "full", True,

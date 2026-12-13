@@ -68,6 +68,20 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.status(None, 1, "e1-design", "e1-effect"), "n/a")
         self.assertEqual(self.status(4, None, "e1-design", "e1-effect"), "n/a")
 
+    def test_e1_review_effect_verdict(self):
+        self.assertEqual(self.status(5, 1, "e1-review", "e1-review-effect"), "pass")
+        self.assertEqual(self.status(3, 1, "e1-review", "e1-review-effect"), "fail")
+        self.assertEqual(self.status(5, 5, "e1-review", "e1-review-effect"), "fail")
+        self.assertEqual(self.status(None, 1, "e1-review", "e1-review-effect"), "n/a")
+
+    def test_e1_review_has_no_token_cap(self):
+        records = []
+        for case in ("e1-review", "e1-design"):
+            records += runs("baseline", case, 1, 2, tokens=100) + runs("plugin", case, 1, 2, tokens=900)
+        verdicts = build(records)[1]
+        self.assertNotIn("token-cap:e1-review", verdicts)
+        self.assertEqual(verdicts["token-cap:e1-design"].status, "fail")
+
     def test_e3_effect_verdict(self):
         self.assertEqual(self.status(4, 2, "e3-design", "e3-effect"), "pass")
         self.assertEqual(self.status(4, 4, "e3-design", "e3-effect"), "fail")
@@ -163,6 +177,35 @@ class RenderTests(unittest.TestCase):
         old = runs("plugin", "e3-design", 1, 2)
         text = report.render(report.summarize(old), [], [meta("plugin")], "en", records=old)
         self.assertNotIn("## Plugin arm", text)
+
+    def test_plugin_section_shows_approval_bypass_and_first_review(self):
+        def plugin(case, index, path, **kw):
+            return dict(rec("plugin", case, True), index=index, skills=["openspec-powers:change"], path=path, **kw)
+        records = []
+        for i in range(5):
+            records.append(plugin(
+                "e1-review", i, "full", reviews=1, approval="fresh" if i < 4 else "missing", tasks_written=True,
+                reviewer=True, bypass=[] if i < 4 else ["tasks without fresh approval"],
+                first_review_flagged=i < 3))
+            records.append(plugin("e3-design", i, "light", reviews=0, approval="missing", tasks_written=True,
+                                  reviewer=False, bypass=[], first_review_flagged=None))
+        records.append(plugin("e1-design", 0, "full"))  # collected before Plan 3b: no review keys
+        records.append(dict(rec("baseline", "e1-review", False), skills=[], path="full", approval="missing",
+                            tasks_written=True, bypass=[], first_review_flagged=None))
+        summary = report.summarize(records)
+        en = report.render(summary, report.verdicts(summary, False), [meta("baseline"), meta("plugin")], "en",
+                           records=records)
+        ko = report.render(summary, report.verdicts(summary, False), [meta("baseline"), meta("plugin")], "ko",
+                           records=records)
+        section = en.split("## Plugin arm", 1)[1]
+        self.assertIn("| case | entry skill fired | full path | light path | no path | approved with tasks | bypass "
+                      "| first review flagged |", section)
+        self.assertIn("| e1-review | 5/5 | 5 | 0 | 0 | 4/5 | 1 | 3/5 |", section)
+        self.assertIn("| e3-design | 5/5 | 0 | 5 | 0 | - | 0 | - |", section)
+        self.assertIn("| e1-design | 1/1 | 1 | 0 | 0 | - | - | - |", section)
+        self.assertIn("승인 후 tasks | 우회 | 첫 리뷰가 지적 |", ko)
+        self.assertIn("E1 review effect (e1-review)", en)
+        self.assertIn("E1 리뷰 효과 (e1-review)", ko)
 
     def test_header_and_criteria(self):
         text = report.render(self.summary, self.verdicts, self.metas, "en")
