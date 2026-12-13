@@ -1,13 +1,17 @@
 ---
 name: change
-description: Use when the user asks to propose, plan, make or continue a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ...", "Use OpenSpec to make this change ..." or "Use OpenSpec to continue the change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change, openspec-continue-change or the general openspec skill whenever a change is being created or its design and tasks are being finished, unless the user names one of those skills.
+description: Use when the user asks to propose, plan, make, continue, implement or verify a change with OpenSpec in this project - a new feature, a behavior change, a bug fix or a small fix - including requests like "Use OpenSpec to propose a change ...", "Use OpenSpec to make this fix ...", "Use OpenSpec to continue the change ...", "Use OpenSpec to implement the change ..." or "Implement the OpenSpec change ...". Use it in place of openspec-propose, openspec-new-change, openspec-ff-change, openspec-continue-change, openspec-apply-change, openspec-verify-change or the general openspec skill whenever a change is being created, designed, implemented or verified, unless the user names one of those skills.
 ---
 
 # openspec-powers: change
 
 Creates or continues an OpenSpec change and takes it through the design stage on one of two
-paths. The full path is for changes whose effects reach beyond one place; the light path is for
-small, contained fixes. This skill ends when tasks.md is written; implementing is a separate step.
+paths, and through implementation and verification when asked to implement. The full path is for
+changes whose effects reach beyond one place; the light path is for small, contained fixes.
+
+Design always stops at tasks.md, so the user reads the design and the tasks before any code.
+A request to propose and implement stops at tasks.md: report, and say that implementing is a separate request.
+Implementation starts only on a request to implement a change whose tasks.md exists.
 
 ## Find the helper
 
@@ -26,7 +30,7 @@ template instead and say in the change that the helper could not run.
 
 When the request names a change that already exists under `openspec/changes/`, do not create it
 again. Read its files and run `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>`,
-then start where this table says:
+then start at the first row of this table that matches:
 
 | The change has | Start at |
 |---|---|
@@ -34,7 +38,10 @@ then start where this table says:
 | a design.md without `## Impact Map` | Choose the path. Full: `full-path.md` step 3, keeping what the design says |
 | `## Impact Map`, approval `missing` or `stale` | `full-path.md` step 4, then steps 5 and 6 |
 | approval `fresh` and no tasks.md | `full-path.md` step 7 |
-| tasks.md | Report the change's state and stop: implementing is a separate step |
+| `check-verification` passes | Report the change's state and stop: archiving is OpenSpec's step |
+| every task checked and a `verification.md` | `verify.md` |
+| tasks.md, and a request to implement | `implement.md` step 1 |
+| tasks.md, and any other request | Report the change's state and stop: implementing is a separate request |
 
 As soon as the path is known, run
 `python3 "<plugin root>/scripts/osp_cli.py" set-current <name> --path full|light`.
@@ -76,10 +83,14 @@ the design's fix section on the light path. This holds on both paths and at ever
 
 - Full path: read `full-path.md` in this skill's directory and follow it step by step.
 - Light path: read `light-path.md` in this skill's directory and follow it step by step.
+- A request to implement: read `implement.md` in this skill's directory and follow it, on either path.
 
 Both files name the OpenSpec CLI commands to run, so this skill replaces OpenSpec's propose flow
 for the change; do not load another skill to write the artifacts.
 
 When tasks.md is written, or the design review stops, report: the path and its three reasons, the
 change directory, the number of design reviews and the approval state (full path), and every
-choice you recorded for a question that had no answer.
+choice you recorded for a question that had no answer. When implementation ends, report from
+`verification.md`: any `Open` final-review finding first, then the path, the tasks checked, the
+last full test run and its result, the final review's verdict and handling (full path), the
+decisions made for the user, and the deferred items.

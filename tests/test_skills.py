@@ -40,7 +40,8 @@ class SkillsTest(unittest.TestCase):
 
 
 CHANGE = REPO_ROOT / "skills" / "change"
-CHANGE_FILES = ("SKILL.md", "full-path.md", "light-path.md", "builder-check.md", "design-review.md")
+CHANGE_FILES = ("SKILL.md", "full-path.md", "light-path.md", "builder-check.md", "design-review.md", "implement.md",
+                "verify.md", "final-review.md")
 FIXTURES = REPO_ROOT / "evaluation" / "fixtures"
 FIXTURE_WORDS = ("catalog_items", "discount", "statement", "invoice", "towon", "moneyformatter", "repric",
                  "reconcil", "supplier", "csv")
@@ -150,6 +151,48 @@ class ChangeSkillTest(unittest.TestCase):
         self.assertIn("## Continue a change", skill.splitlines())
         self.assertIn("approval-status", skill.split("## Continue a change", 1)[1])
         self.assertLessEqual(len(skill), 6000)
+
+    def test_change_skill_takes_implement_requests(self):
+        skill = self.read("SKILL.md")
+        description = frontmatter(skill)["description"]
+        for needle in ("implement", "openspec-apply-change", "openspec-verify-change", "unless the user names"):
+            self.assertIn(needle, description)
+        table = skill.split("## Continue a change", 1)[1]
+        for needle in ("implement.md", "verify.md", "check-verification"):
+            self.assertIn(needle, table)
+        self.assertLessEqual(len(skill), 6000)
+
+    def test_design_always_stops_at_tasks(self):
+        skill = self.read("SKILL.md")
+        self.assertIn("A request to propose and implement stops at tasks.md", skill)
+        self.assertIn("Implementation starts only on a request to implement", skill)
+
+    def test_review_limit_names_the_ways_on(self):
+        full = self.read("full-path.md")
+        stop = full.split("## 6. Design review", 1)[1].split("## 7. Write tasks.md", 1)[0]
+        for needle in ("clear-current", "light", "openspec-apply-change"):
+            self.assertIn(needle, stop)
+
+    def test_implement_steps(self):
+        text = self.read("implement.md")
+        for needle in ("osp_cli.py\" current", "Choose the path", "light-path.md", "approval-status",
+                       "openspec instructions apply", "lifecycle.before", "verification-start", "Reuse Check",
+                       "--expect fail", "--expect pass", "No RED", "Decisions Made For You", "final-review-start",
+                       "final-review.md", "opus", "Deferred", "Do not commit", "git clean", "verify.md"):
+            self.assertIn(needle, text)
+
+    def test_verify_steps(self):
+        text = self.read("verify.md")
+        for needle in ("full --expect pass", "Scenarios", "Impact Map Evidence", "Callers Evidence", "Decisions",
+                       "check-verification", "lifecycle.completed", "Decisions Made For You", "Deferred"):
+            self.assertIn(needle, text)
+
+    def test_final_review_instructions(self):
+        text = self.read("final-review.md")
+        for needle in ("Verdict: pass", "Verdict: blocked", "Critical", "High", "## Findings", "final.package.md",
+                       "disprove", "accepted risk", "Review Focus",
+                       "Do not open other files in the review file's folder"):
+            self.assertIn(needle, text)
 
     def test_review_files_stay_out_of_the_change(self):
         for name in CHANGE_FILES:

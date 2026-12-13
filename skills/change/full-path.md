@@ -110,8 +110,11 @@ three reviews in one loop.
 6. Run `check-design` again until it passes, then go back to item 1 for the next round.
 7. When `review-start` says the review limit is reached, stop. Report the open findings, say that
    the design is not approved and that `python3 "<plugin root>/scripts/osp_cli.py" clear-current` lets
-   the user go on without the gate, and do not write tasks.md. Start a new loop with `--new` only
-   after the user redirects the design.
+   the user go on without the gate, and do not write tasks.md. Name the three ways on: the user
+   gives the design a direction and a new loop starts with `--new`; "light" switches the change to
+   the light path, which has no gate; or naming OpenSpec's `openspec-apply-change` implements the
+   change without this plugin. Start a new loop with `--new` only after the user redirects the
+   design.
 
 ## 7. Write tasks.md
 
