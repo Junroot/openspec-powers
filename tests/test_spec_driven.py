@@ -4,6 +4,7 @@ from pathlib import Path
 
 from osp.design_check import check_design
 from osp.tasks_check import check_tasks
+from osp.verification import render_template
 from tests.helpers import OPENSPEC, REPO_ROOT, make_openspec_project, run, write_plugin_change
 
 
@@ -34,6 +35,17 @@ class SpecDrivenTest(unittest.TestCase):
                          {"proposal": "done", "specs": "done", "design": "done", "tasks": "done"})
         self.assertEqual(check_design(change / "design.md"), [])
         self.assertEqual(check_tasks(change / "tasks.md", change / "design.md"), [])
+
+    def test_validate_and_archive_accept_a_change_with_verification_md(self):
+        change = write_plugin_change(self.project, "add-cache")
+        template = (REPO_ROOT / "templates" / "verification.md").read_text(encoding="utf-8")
+        (change / "verification.md").write_text(render_template(template, "full"), encoding="utf-8")
+        result = run([OPENSPEC, "validate", "add-cache", "--strict"], self.project, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = run([OPENSPEC, "archive", "add-cache", "--yes"], self.project, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        archived = list((self.project / "openspec" / "changes" / "archive").glob("*add-cache/verification.md"))
+        self.assertEqual(len(archived), 1, result.stdout)
 
 
 if __name__ == "__main__":

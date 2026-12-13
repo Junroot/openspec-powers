@@ -1,6 +1,9 @@
 import io
+import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -126,6 +129,77 @@ class CliTest(unittest.TestCase):
         self.assertEqual(tuple(read_current(self.root)), ("add-cache", "full"))
         self.assertEqual(call("clear-current", "--root", self.root)[0], 0)
         self.assertIsNone(read_current(self.root))
+
+    def _tasks(self, done=" "):
+        (self.change / "tasks.md").write_text(
+            "# Tasks\n\n## Global Constraints\n\n- Java 21.\n\n## 1. Work\n\n- [%s] 1.1 Do it (implements: none)\n" % done,
+            encoding="utf-8")
+
+    def _git(self):
+        env = dict(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", PATH=os.environ["PATH"])
+        for args in (["init", "-q"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init"]):
+            subprocess.run(["git"] + args, cwd=str(self.root), env=env, check=True, capture_output=True)
+
+    def test_cli_current_prints_the_record(self):
+        self.assertEqual(call("current", "--root", self.root), (1, "none\n"))
+        call("set-current", "add-cache", "--path", "full", "--root", self.root)
+        self.assertEqual(call("current", "--root", self.root), (0, "add-cache full\n"))
+
+    def test_verification_start_needs_the_current_change(self):
+        self._tasks()
+        code, _, err = call_err("verification-start", self.change)
+        self.assertEqual(code, 2)
+        self.assertIn("run set-current add-cache --path full|light first", err)
+
+    def test_verification_start_keeps_existing_file_and_start_point(self):
+        from osp.package import start_path
+        self._tasks()
+        self._git()
+        call("set-current", "add-cache", "--path", "light", "--root", self.root)
+        code, out = call("verification-start", self.change)
+        self.assertEqual(code, 0)
+        verification = Path(out.strip())
+        self.assertEqual(verification, self.change / "verification.md")
+        self.assertIn("## Callers Evidence", verification.read_text(encoding="utf-8"))
+        first = json.loads(start_path(self.root, "add-cache").read_text(encoding="utf-8"))
+        self.assertTrue(first["base"])
+        with open(verification, "a", encoding="utf-8") as f:
+            f.write("\nkept by the agent\n")
+        self.assertEqual(call("verification-start", self.change)[0], 0)
+        self.assertIn("kept by the agent", verification.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(start_path(self.root, "add-cache").read_text(encoding="utf-8")), first)
+
+    def test_cli_test_exit_codes(self):
+        self._tasks()
+        call("set-current", "add-cache", "--path", "light", "--root", self.root)
+        call("verification-start", self.change)
+        py = sys.executable
+        self.assertEqual(call("test", self.change, "1.1", "--expect", "fail", "--", py, "-c", "import sys; sys.exit(1)")[0], 0)
+        code, out = call("test", self.change, "1.1", "--expect", "fail", "--", py, "-c", "pass")
+        self.assertEqual(code, 1)
+        self.assertIn("does not pin", out)
+        self.assertEqual(call("test", self.change, "full", "--expect", "fail", "--", py, "-c", "pass")[0], 2)
+        self.assertEqual(call("test", self.change, "9.9", "--expect", "pass", "--", py, "-c", "pass")[0], 2)
+        self.assertEqual(call("test", self.change, "1.1", "--expect", "pass")[0], 2)
+
+    def test_cli_test_prints_only_the_tail(self):
+        self._tasks()
+        call("set-current", "add-cache", "--path", "light", "--root", self.root)
+        call("verification-start", self.change)
+        code, out = call("test", self.change, "1.1", "--expect", "pass", "--", sys.executable, "-c",
+                         "for i in range(100): print('row %d' % i)")
+        self.assertEqual(code, 0)
+        self.assertIn("row 99", out)
+        self.assertNotIn("row 10\n", out)
+
+    def test_cli_check_verification_reports_problems(self):
+        self._tasks()
+        call("set-current", "add-cache", "--path", "light", "--root", self.root)
+        call("verification-start", self.change)
+        code, out = call("check-verification", self.change)
+        self.assertEqual(code, 1)
+        self.assertIn("task-unchecked", out)
 
     def test_osp_cli_script_runs(self):
         result = subprocess.run(

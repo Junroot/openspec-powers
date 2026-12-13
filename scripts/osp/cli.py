@@ -1,4 +1,5 @@
-"""`osp` command line: artifact checks, design review rounds and approval, current-change state, doctor."""
+"""`osp` command line: artifact checks, design review rounds and approval, current-change state, test-run records,
+verification, doctor."""
 
 import argparse
 import json
@@ -14,11 +15,16 @@ from osp.doctor import doctor
 from osp.report import Problem, emit
 from osp.review import ReviewLimit, latest_review, review_covers, start_review
 from osp.state import (
-    approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, reviews_path, write_current,
+    approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, read_current, reviews_path,
+    write_current,
 )
 from osp.tasks_check import check_tasks
+from osp.package import record_start
+from osp.testrun import DEFAULT_TIMEOUT, record_test, run_command
+from osp.verification import VERIFICATION_FILE, check_verification, path_for, render_template
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+TAIL_LINES = 20
 
 
 def _error(message: str, code: int = 2) -> int:
@@ -145,6 +151,70 @@ def cmd_exclude_state(args) -> int:
     return 0
 
 
+def cmd_current(args) -> int:
+    root = _root(args.root)
+    current = read_current(root) if root is not None else None
+    if current is None:
+        print("none")
+        return 1
+    print("%s %s" % (current.change, current.path))
+    return 0
+
+
+def _recorded_path(root: Path, name: str) -> Optional[str]:
+    current = read_current(root)
+    return current.path if current is not None and current.change == name else None
+
+
+def cmd_verification_start(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    path = _recorded_path(root, name)
+    if path is None:
+        return _error("run set-current %s --path full|light first" % name)
+    change = Path(args.change_dir)
+    verification = change / VERIFICATION_FILE
+    if not verification.is_file():
+        template = (PLUGIN_ROOT / "templates" / "verification.md").read_text(encoding="utf-8")
+        verification.write_text(render_template(template, path), encoding="utf-8")
+    _exclude(root)
+    record_start(root, name, datetime.now(timezone.utc))
+    print(verification.resolve())
+    return 0
+
+
+def cmd_test(args) -> int:
+    if _locate(args.change_dir) is None:
+        return 2
+    try:
+        recorded, message = record_test(Path(args.change_dir), args.task, args.expect, args.test_command,
+                                        timeout=args.timeout, runner=_tail_runner)
+    except ValueError as e:
+        return _error(str(e))
+    print(message)
+    return 0 if recorded else 1
+
+
+def _tail_runner(argv, cwd, timeout):
+    """Run the test command and show the agent its last lines, never the whole output."""
+    result = run_command(argv, cwd, timeout)
+    lines = result.output.rstrip("\n").split("\n")
+    print("\n".join(lines[-TAIL_LINES:]))
+    return result
+
+
+def cmd_check_verification(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    change = Path(args.change_dir)
+    path = path_for(change, _recorded_path(root, name))
+    return emit(check_verification(change, path, reviews_path(root, name) / "final.md"))
+
+
 def cmd_doctor(args) -> int:
     report = doctor(_root(args.root), os.environ)
     print(json.dumps(report, indent=2))
@@ -190,6 +260,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root")
     p.set_defaults(func=cmd_exclude_state)
 
+    p = sub.add_parser("current", help="print the current change and its path, or none")
+    p.add_argument("--root")
+    p.set_defaults(func=cmd_current)
+
+    p = sub.add_parser("verification-start", help="create verification.md and record where implementation started")
+    p.add_argument("change_dir")
+    p.set_defaults(func=cmd_verification_start)
+
+    p = sub.add_parser("test", help="run a task's test command after --; record it when it fails or passes as expected")
+    p.add_argument("change_dir")
+    p.add_argument("task", help="a task number from tasks.md, or 'full' for the whole suite")
+    p.add_argument("--expect", choices=["fail", "pass"], required=True)
+    p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds (default %d)" % DEFAULT_TIMEOUT)
+    p.set_defaults(func=cmd_test)
+
+    p = sub.add_parser("check-verification", help="check verification.md for missing runs and evidence")
+    p.add_argument("change_dir")
+    p.set_defaults(func=cmd_check_verification)
+
     p = sub.add_parser("doctor", help="report OpenSpec, schema, and Superpowers status as JSON")
     p.add_argument("--root")
     p.set_defaults(func=cmd_doctor)
@@ -197,5 +286,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: List[str]) -> int:
+    argv = list(argv)
+    command: List[str] = []
+    if argv and argv[0] == "test" and "--" in argv:
+        split = argv.index("--")
+        argv, command = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(argv)
+    args.test_command = command
     return args.func(args)

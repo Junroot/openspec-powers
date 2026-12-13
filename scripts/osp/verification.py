@@ -221,6 +221,15 @@ def _check_light(change_dir: Path, secs: Dict[str, str]) -> List[Problem]:
             for c in callers if not any(_norm(c) in _norm(r[0]) for r in rows)]
 
 
+def path_for(change_dir: Path, recorded: Optional[str]) -> str:
+    """The path the current-change record gives, else "full" when design.md has an Impact Map, else "light"."""
+    if recorded in ("full", "light"):
+        return recorded
+    design = Path(change_dir) / "design.md"
+    text = strip_comments(read_text(design)) if design.is_file() else ""
+    return "full" if "Impact Map" in sections(text, 2) else "light"
+
+
 def check_verification(change_dir: Path, path: str, final_review: Optional[Path]) -> List[Problem]:
     change_dir = Path(change_dir)
     verification = change_dir / VERIFICATION_FILE
