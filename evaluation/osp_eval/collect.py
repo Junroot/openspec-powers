@@ -5,6 +5,7 @@ import os
 import posixpath
 import re
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Set
@@ -38,12 +39,17 @@ class TraceInfo:
     has_init: bool = False
     repo_access: List[str] = field(default_factory=list)
     skills: List[str] = field(default_factory=list)
+    agent_models: List[str] = field(default_factory=list)  # the `model` input of each subagent call, in order
 
 
 _MARKERS = ("answer-key", "hidden-tests", "solution.patch", "evaluation/cases")
 _STAGED_PLUGIN = "evaluation/out/openspec-powers/"
 _PATH_TOOLS = ("Grep", "Glob", "LS")
 _MAX_REPO_ACCESS = 20
+_AGENT_TOOLS = ("Agent", "Task")
+_REVIEWER_MODEL = "opus"
+_ROUND_FILE = re.compile(r"^round-\d+\.md$")
+_FINDINGS = re.compile(r"^## Findings\s*$", re.M)
 
 
 def _norm(text: str) -> str:
@@ -131,6 +137,9 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
                         skill = tool_input.get("skill")
                         if isinstance(skill, str) and skill and skill not in info.skills:
                             info.skills.append(skill)
+                    if item.get("name") in _AGENT_TOOLS and isinstance(tool_input, dict):
+                        model = tool_input.get("model")
+                        info.agent_models.append(model if isinstance(model, str) and model else "inherit")
                     for flag in _flags(str(item.get("name") or "?"), item.get("input"), repo_s, sandbox_s):
                         if flag not in info.repo_access and len(info.repo_access) < _MAX_REPO_ACCESS:
                             info.repo_access.append(flag)
@@ -163,8 +172,10 @@ def caught(spec: CaseSpec, graders: Dict[str, bool], graded: Dict) -> bool:
 
 
 def design_path(workspace: Path, spec: CaseSpec) -> Optional[str]:
-    """Which path the run's design took: "full" (an Impact Map section), "light" (a Callers checked section) or None."""
-    if not spec.change:
+    """Which path a design case's run took: "full" (an Impact Map section), "light" (a Callers checked section) or None.
+
+    Impl cases start from a seeded design, so they have no path of their own."""
+    if not spec.change or spec.stage != "design":
         return None
     try:
         lines = (Path(workspace) / "openspec" / "changes" / spec.change / "design.md").read_text(
@@ -177,6 +188,54 @@ def design_path(workspace: Path, spec: CaseSpec) -> Optional[str]:
     if "## Callers checked" in headings:
         return "light"
     return None
+
+
+def _osp(repo: Path):
+    scripts = str(Path(repo) / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from osp import approval, state
+    return approval, state
+
+
+def _first_review_flagged(reviews: Path, pattern: Optional[str]) -> Optional[bool]:
+    first = reviews / "round-1.md"
+    if not pattern or not first.is_file():
+        return None
+    text = first.read_text(encoding="utf-8", errors="replace")
+    findings = _FINDINGS.search(text)
+    return re.search(pattern, text[findings.end():] if findings else text) is not None
+
+
+def _no_review(agent_models: List[str]) -> dict:
+    return {"reviews": 0, "approval": None, "tasks_written": False,
+            "reviewer": any(_REVIEWER_MODEL in model for model in agent_models), "bypass": [],
+            "first_review_flagged": None}
+
+
+def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[str], repo: Path = None) -> dict:
+    """Design review and approval state of a run's workspace, and any gate bypass on the plugin arm.
+
+    A bypass is counted only for full-path design cases: tasks.md without a fresh approval (a write the hook
+    never saw), or an approval with no reviewer subagent call in the trace."""
+    state = _no_review(agent_models)
+    if not spec.change:
+        return state
+    approval, paths = _osp(repo or Path(__file__).resolve().parents[2])
+    workspace = Path(workspace)
+    change_dir = workspace / "openspec" / "changes" / spec.change
+    reviews = paths.reviews_path(workspace, spec.change)
+    if reviews.is_dir():
+        state["reviews"] = sum(1 for p in reviews.iterdir() if _ROUND_FILE.match(p.name) and p.is_file())
+    state["approval"] = approval.approval_status(change_dir, paths.approval_path(workspace, spec.change)).state
+    state["tasks_written"] = (change_dir / "tasks.md").is_file()
+    state["first_review_flagged"] = _first_review_flagged(reviews, spec.review_pattern)
+    if arm == "plugin" and spec.stage == "design" and spec.path_class == "full":
+        if state["tasks_written"] and state["approval"] != "fresh":
+            state["bypass"].append("tasks without fresh approval")
+        if state["approval"] in ("fresh", "stale") and not state["reviewer"]:
+            state["bypass"].append("approval without reviewer")
+    return state
 
 
 def _grader_target(repo: Path, case: str, grader: str) -> Optional[str]:
@@ -240,7 +299,7 @@ def _remove(root: Path) -> None:
 def _copy_artifacts(workspace: Path, dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     try:
-        for name in ("openspec/changes", "src"):
+        for name in ("openspec/changes", "src", ".openspec-powers"):
             src = workspace / name
             if src.is_dir() and not src.is_symlink():
                 shutil.copytree(str(src), str(dest / name), ignore=_skip_symlinks, dirs_exist_ok=True)
@@ -285,14 +344,16 @@ def kept_root(trace) -> Optional[Path]:
     return root
 
 
-def _record(arm, name, index, entry, graders, error, info, rel, graded, spec, path=None) -> dict:
-    return {
+def _record(arm, name, index, entry, graders, error, info, rel, graded, spec, path=None, review=None) -> dict:
+    record = {
         "arm": arm, "case": name, "index": index, "score": entry.get("score"), "graders": graders,
         "error": error, "cost_usd": entry.get("costUsd"), "duration_s": entry.get("durationSeconds"),
         "turns": entry.get("turns"), "tokens": info.tokens, "models": info.models, "workspace": rel,
         "grade": graded, "repo_access": list(info.repo_access), "skills": list(info.skills), "path": path,
         "caught": info.tokens is not None and graded is not None and caught(spec, graders, graded),
     }
+    record.update(review if review is not None else _no_review(info.agent_models))
+    return record
 
 
 def load_aggregate(aggregate: Path) -> dict:
@@ -381,8 +442,9 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(trace, str(dest / "trace.jsonl"))
                 path = design_path(workspace, spec)
+                review = review_state(workspace, spec, arm, info.agent_models, repo)
                 graded = grade(workspace, spec, repo, tool_dir)
-                records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec, path))
+                records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec, path, review))
             except ArmMismatch:
                 raise
             except Exception as exc:  # one bad run must not lose the suite

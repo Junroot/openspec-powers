@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from osp_eval.cases import CASES, case_by_name
@@ -161,6 +163,13 @@ class BuildSuiteTest(unittest.TestCase):
         )
         design = (suite / "e1-design" / "scaffold.sh").read_text(encoding="utf-8")
         self.assertIn("catalog-java - - 0 ", design)
+
+    def test_suite_copies_seeded_change_for_design_case(self):
+        seeded = dataclasses.replace(case_by_name("e1-design"), seed=True)
+        with mock.patch("osp_eval.suite.CASES", (seeded,)):
+            suite = build_suite("plugin", self.tmp / "out", REPO, self.tmp / "tools")
+        line = (suite / "e1-design" / "scaffold.sh").read_text(encoding="utf-8")
+        self.assertIn(" catalog-java add-item-cache - 0 ", line)
 
     def test_build_openspec_plugin(self):
         if shutil.which("openspec") is None:

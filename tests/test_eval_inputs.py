@@ -1,11 +1,14 @@
+import dataclasses
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from osp_eval.inputs import input_hashes
+from osp_eval.cases import case_by_name
+from osp_eval.inputs import case_paths, input_hashes
 from osp_eval.suite import PLUGIN_PATHS
 
 REPO = Path(__file__).resolve().parents[1]
@@ -44,6 +47,15 @@ class InputHashTests(unittest.TestCase):
         self.assertNotEqual(before["e1-design"], after["e1-design"])
         self.assertEqual(before["e3-design"], after["e3-design"])
         self.assertEqual(before["plugin"], after["plugin"])
+
+    def test_input_hash_covers_a_seeded_change(self):
+        plain = case_by_name("e1-design")
+        seeded = dataclasses.replace(plain, seed=True)
+        self.assertNotIn("evaluation/changes/catalog-java/add-item-cache", case_paths("e1-design"))
+        with mock.patch("osp_eval.inputs.case_by_name", return_value=seeded):
+            self.assertIn("evaluation/changes/catalog-java/add-item-cache", case_paths("e1-design"))
+            seeded_hash = input_hashes(REPO, ["e1-design"])["e1-design"]
+        self.assertNotEqual(seeded_hash, input_hashes(REPO, ["e1-design"])["e1-design"])
 
 
 if __name__ == "__main__":

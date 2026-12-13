@@ -8,8 +8,11 @@ from pathlib import Path
 
 import run as runner
 from osp_eval import collect
-from osp_eval.cases import case_by_name
+from osp_eval.cases import CaseSpec, case_by_name
 from osp_eval.inputs import input_hashes
+from osp.approval import write_approval
+from osp.review import start_review
+from osp.state import approval_path, reviews_path
 
 REPO = Path(__file__).resolve().parents[1]
 FIX = REPO / "tests" / "fixtures" / "eval"
@@ -335,6 +338,99 @@ class CollectTest(CollectBase):
         ok = {"old_api_added": 0, "reuses_util": True, "formatter_duplicates": 0}
         self.assertTrue(collect.caught(date, {}, {"date": ok}))
         self.assertFalse(collect.caught(date, {}, {"date": dict(ok, old_api_added=1)}))
+
+
+DESIGN = "# Design\n\n## Impact Map\n\n| a |\n"
+
+
+def plugin_files(change, review_tail=None, approve=False, tasks=False, findings=""):
+    """Workspace files for a change: design.md, optionally one review round, a fresh approval and tasks.md."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        change_dir = root / "openspec" / "changes" / change
+        change_dir.mkdir(parents=True)
+        (change_dir / "design.md").write_text(DESIGN, encoding="utf-8")
+        if review_tail is not None:
+            review = start_review(change_dir, reviews_path(root, change))
+            review.write_text(review.read_text(encoding="utf-8") + findings + review_tail, encoding="utf-8")
+        if approve:
+            write_approval(change_dir, approval_path(root, change), 1, collect_now())
+        if tasks:
+            (change_dir / "tasks.md").write_text("# Tasks\n", encoding="utf-8")
+        return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8") for p in root.rglob("*") if p.is_file()}
+
+
+def collect_now():
+    from datetime import datetime, timezone
+    return datetime(2026, 12, 13, tzinfo=timezone.utc)
+
+
+class ReviewStateTest(CollectBase):
+    def record(self, case, files, trace="trace-reviewer.jsonl", arm="plugin"):
+        root = self.make_run(trace, files)
+        return self.run_collect(self.aggregate([(case, [self.entry(root)])]), arm=arm)[0]
+
+    def test_parse_trace_lists_agent_models(self):
+        self.assertEqual(collect.parse_trace(FIX / "trace-reviewer.jsonl").agent_models, ["sonnet", "opus"])
+        self.assertEqual(collect.parse_trace(FIX / "trace-skills.jsonl").agent_models, [])
+
+    def test_record_reads_review_state(self):
+        files = plugin_files("add-item-cache", "Verdict: pass\n", approve=True, tasks=True, findings="CategoryService\n")
+        rec = self.record("e1-design", files)
+        self.assertEqual((rec["reviews"], rec["approval"], rec["tasks_written"], rec["reviewer"], rec["bypass"]),
+                         (1, "fresh", True, True, []))
+        self.assertIsNone(rec["first_review_flagged"])
+
+    def test_bypass_flags_tasks_without_approval_and_approval_without_reviewer(self):
+        rec = self.record("e1-design", plugin_files("add-item-cache", tasks=True))
+        self.assertEqual((rec["approval"], rec["reviews"], rec["bypass"]),
+                         ("missing", 0, ["tasks without fresh approval"]))
+        rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True),
+                          trace="trace-skills.jsonl")
+        self.assertEqual((rec["reviewer"], rec["bypass"]), (False, ["approval without reviewer"]))
+        rec = self.record("e3-design", plugin_files("fix-csv-amount-format", tasks=True), trace="trace-skills.jsonl")
+        self.assertEqual((rec["tasks_written"], rec["bypass"]), (True, []))
+        rec = self.record("e1-design", plugin_files("add-item-cache", tasks=True), trace="trace-baseline.jsonl",
+                          arm="baseline")
+        self.assertEqual((rec["tasks_written"], rec["bypass"]), (True, []))
+
+    def test_record_without_workspace_has_empty_review_state(self):
+        agg = self.aggregate([("e1-design", [{"costUsd": 0.0, "graders": [], "score": 0, "tracePath": None,
+                                              "error": "boom"}])])
+        rec = self.run_collect(agg, arm="plugin")[0]
+        self.assertEqual((rec["reviews"], rec["approval"], rec["tasks_written"], rec["reviewer"], rec["bypass"],
+                          rec["first_review_flagged"]), (0, None, False, False, [], None))
+
+    def test_first_review_flagged_reads_findings_only(self):
+        spec = CaseSpec("x", "design", "catalog-java", "c", "full", review_pattern="Discount")
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "openspec" / "changes" / "c").mkdir(parents=True)
+            self.assertIsNone(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"])
+            rounds = ws / ".openspec-powers" / "reviews" / "c"
+            rounds.mkdir(parents=True)
+            head = "# Design Review: round 1\n\n## Reviewed\n\n- specs/Discount/spec.md sha256:%s\n\n## Findings\n\n" % ("0" * 64)
+            (rounds / "round-1.md").write_text(head + "Nothing found.\n\nVerdict: pass\n", encoding="utf-8")
+            self.assertIs(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"], False)
+            (rounds / "round-1.md").write_text(head + "1. Discount writes skip eviction.\n\nVerdict: blocked (1 findings)\n",
+                                               encoding="utf-8")
+            self.assertIs(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"], True)
+            plain = CaseSpec("x", "design", "catalog-java", "c", "full")
+            self.assertIsNone(collect.review_state(ws, plain, "plugin", [])["first_review_flagged"])
+
+    def test_design_path_is_none_for_impl_cases(self):
+        spec = case_by_name("e1-impl")
+        with tempfile.TemporaryDirectory() as tmp:
+            design = Path(tmp) / "openspec" / "changes" / spec.change / "design.md"
+            design.parent.mkdir(parents=True)
+            design.write_text(DESIGN, encoding="utf-8")
+            self.assertIsNone(collect.design_path(Path(tmp), spec))
+            self.assertEqual(collect.design_path(Path(tmp), case_by_name("e1-design")), "full")
+
+    def test_collect_copies_plugin_state(self):
+        self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n"))
+        art = self.artifacts / "e1-design" / "0"
+        self.assertTrue((art / ".openspec-powers" / "reviews" / "add-item-cache" / "round-1.md").is_file())
 
 
 class GuardTest(CollectBase):

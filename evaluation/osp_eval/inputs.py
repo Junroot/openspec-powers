@@ -29,12 +29,14 @@ def _digest(repo: Path, paths: List[str]) -> str:
 
 
 def case_paths(name: str) -> List[str]:
-    """Repo-relative paths whose tracked files a case's runs read: its case dir, fixture and, for impl cases, change."""
+    """Repo-relative paths whose tracked files a case's runs read: its case dir, its fixture, the change the scaffold
+    copies (impl and seeded design cases) and, for impl cases, the hidden tests."""
     spec = case_by_name(name)
     paths = ["evaluation/cases/" + name, "evaluation/fixtures/" + spec.fixture]
+    if (spec.stage == "impl" or spec.seed) and spec.change:
+        paths.append("evaluation/changes/%s/%s" % (spec.fixture, spec.change))
     if spec.stage == "impl" and spec.change:
-        paths += ["evaluation/changes/%s/%s" % (spec.fixture, spec.change),
-                  "evaluation/hidden-tests/%s/%s" % (spec.fixture, spec.change)]
+        paths.append("evaluation/hidden-tests/%s/%s" % (spec.fixture, spec.change))
     return paths
 
 

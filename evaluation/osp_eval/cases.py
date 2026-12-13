@@ -20,6 +20,9 @@ class CaseSpec:
     date_check: Optional[str] = None  # "java" or "kotlin"
     # (grader name, workspace-relative path): the grader counts as passed when that file is absent
     absent_ok: Tuple[Tuple[str, str], ...] = ()
+    seed: bool = False  # the scaffold copies the change into a design case too
+    token_cap: bool = True  # report checks the plugin/baseline token ratio against the path's cap
+    review_pattern: Optional[str] = None  # regex: did the first design review's findings name the gap?
 
 
 CASES = (

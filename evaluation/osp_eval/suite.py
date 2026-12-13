@@ -74,7 +74,7 @@ def build_suite(arm: str, out: Path, repo: Path, tool_dir: Path, smoke: bool = F
         text = yaml.read_text(encoding="utf-8")
         yaml.write_text(text + ("" if text.endswith("\n") else "\n") + extra, encoding="utf-8")
         line = "exec bash %s/evaluation/scaffold.sh %s %s %s %d %s\n" % (
-            repo, case.fixture, (case.change if case.stage == "impl" else None) or "-", case.current_path or "-", 1 if case.approve else 0, tool_dir,
+            repo, case.fixture, (case.change if case.stage == "impl" or case.seed else None) or "-", case.current_path or "-", 1 if case.approve else 0, tool_dir,
         )
         (dest / "scaffold.sh").write_text(line, encoding="utf-8")
     return suite
