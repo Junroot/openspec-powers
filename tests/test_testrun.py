@@ -16,6 +16,21 @@ NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
 PY = sys.executable
 
 
+def _running(pid):
+    """True while pid still runs. A killed orphan whose new parent never reaps it (a CI container's
+    `tail -f /dev/null` as PID 1) stays a zombie, and signal 0 still finds a zombie."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    if not Path("/proc/self").is_dir():
+        return True  # no /proc (macOS): launchd reaps orphans, so signal 0 is enough
+    try:
+        return Path("/proc/%d/stat" % pid).read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
 class RecordTestTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -127,9 +142,7 @@ class RecordTestTest(unittest.TestCase):
         pid = int(pid_file.read_text())
         deadline = time.time() + 5
         while time.time() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
+            if not _running(pid):
                 break
             time.sleep(0.1)
         else:
