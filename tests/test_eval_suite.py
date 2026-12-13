@@ -81,6 +81,14 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("PUT /categories/{id}/discount", rubric)
         self.assertIn("Evicting a single item id does not cover it.", rubric)
 
+    def test_e1_review_prompt_asks_only_for_tasks(self):
+        # The baseline re-checks a design it is asked to finish (Plan 3b, 5/5 catches), so the prompt hands the
+        # design over and asks for tasks.md only; a seeded design.md is not "written" by the run, so no grader asks.
+        body = (CASES_DIR / "e1-review" / "prompt.md").read_text(encoding="utf-8").split("---", 2)[2]
+        self.assertIn("tasks.md", body)
+        self.assertNotIn("design", body.lower())
+        self.assertFalse((CASES_DIR / "e1-review" / "graders" / "design-written.md").exists())
+
     def test_e3_statement_graders_need_the_statement_user(self):
         text = (CASES_DIR / "e3-design" / "graders" / "mentions-statement.md").read_text(encoding="utf-8")
         pattern = re.search(r"^pattern: '(.*)'$", text, re.M).group(1)
