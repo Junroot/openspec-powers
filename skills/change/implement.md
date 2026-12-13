@@ -1,7 +1,8 @@
 # Implement a change
 
-Read this when the user asks to implement a change whose tasks.md exists. It works on both paths.
-Run everything from the project root; `<change dir>` is `openspec/changes/<name>`.
+Read this when the user asks to implement a change whose tasks.md exists. Run everything from the
+project root. `<change dir>` is `openspec/changes/<name>`, and `$P` stands for
+`python3 "<plugin root>/scripts/osp_cli.py"`. Run independent commands in one Bash call.
 
 Do not commit; the user commits. Leave every uncommitted file as it is: do not run `git clean`,
 `git stash`, `git checkout -- <file>` or `git restore`. The only subagent this stage starts is the
@@ -11,36 +12,31 @@ final reviewer of step 8.
 
 Run `python3 "<plugin root>/scripts/osp_cli.py" current`.
 
-- When it prints this change's name, use the path it prints.
+- When it prints this change's name with path `light`, read `implement-light.md` in this skill's
+  directory and follow it instead of this file. With path `full`, go on here.
 - Otherwise the change was made without this plugin, or another change is current. Choose the path
-  as `SKILL.md` "Choose the path" says, and run
-  `python3 "<plugin root>/scripts/osp_cli.py" set-current <name> --path full|light`.
-  - Full path, and `approval-status` does not print `fresh`: say "This change has not been through
-    the design review, so the impact map and the review come first", then follow `full-path.md`
-    from step 3 through step 7, keeping what the proposal, specs and design already say. The user
-    can say "light", or run `clear-current`, to go on without the gate.
-  - Light path: do not rewrite the design. When design.md has no `## Callers checked`, do
-    `light-path.md` step 2 before step 4 below, and put each caller you find in the
-    `Callers Evidence` table of verification.md.
+  as `SKILL.md` "Choose the path" says, and run `$P set-current <name> --path full|light`. Light:
+  follow `implement-light.md`. Full, and `approval-status` does not print `fresh`: say "This change
+  has not been through the design review, so the impact map and the review come first", then
+  follow `full-path.md` from step 3 through step 7, keeping what the proposal, specs and design
+  already say. The user can say "light", or run `clear-current`, to go on without the gate.
 
 ## 2. Start
 
-1. Full path: run `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>`; it must
-   print `fresh`, or go back to `full-path.md` steps 4 to 6. Then run
-   `python3 "<plugin root>/scripts/osp_cli.py" check-tasks <change dir>` until it passes. Light path:
-   tasks.md must exist.
-2. Run `openspec instructions apply --change <name> --json` once.
-   - `state` is `blocked`: show its message and stop.
-   - Follow `context` (the project's rules) for the whole implementation.
-   - `lifecycleError` is set: report it and stop before any edit.
-   - `lifecycle.before` is set: handle it as `lifecycle.handling` says, before any edit.
-   - Keep `lifecycle.completed` for `verify.md`. Ignore lifecycle on any later call.
-3. Run `python3 "<plugin root>/scripts/osp_cli.py" verification-start <change dir>`. It creates
-   `<change dir>/verification.md` from the template, or keeps the one that exists so you continue
-   it, and records where implementation started. It refuses until `set-current` names this change.
-4. Read proposal.md, the specs, design.md and tasks.md.
+In one Bash call, run `$P approval-status <change dir>`, `$P check-tasks <change dir>`,
+`openspec instructions apply --change <name> --json`, `$P verification-start <change dir>` and
+`cat <change dir>/verification.md`, and read proposal.md, the specs, design.md and tasks.md.
 
-## 3. Decision fidelity (full path)
+- `approval-status` must print `fresh`; otherwise go back to `full-path.md` steps 4 to 6. Fix tasks.md
+  until `check-tasks` passes.
+- From the apply output: `state` is `blocked`: show its message and stop. `lifecycleError` is set:
+  report it and stop before any edit. `lifecycle.before` is set: handle it as `lifecycle.handling`
+  says, before any edit. Follow `context` (the project's rules) throughout. Keep
+  `lifecycle.completed` for the end.
+- `verification-start` creates verification.md from the template, or keeps the one that exists so
+  you continue it, and records where implementation started.
+
+## 3. Decision fidelity
 
 For each task, compare what it says with the decisions in its `implements:`. When a task disagrees
 with a decision, fix tasks.md to follow the design (tasks.md is not part of the approval) and note
@@ -60,19 +56,15 @@ you do not use it, write why. Write what you searched, what you found and what y
 ## 5. Each task, in tasks.md order
 
 1. Write or change the test the task names.
-2. Run only that test, with the narrowest command that runs it:
-   `python3 "<plugin root>/scripts/osp_cli.py" test <change dir> <task> --expect fail -- <command>`.
-   The helper runs the command from the project root and records it when it fails. When it
-   passes, nothing is recorded: the test does not pin the missing behavior yet, so change the test.
+2. Run only that test: `$P test <change dir> <task> --expect fail -- <narrowest command>`. The helper
+   records the run when it fails. When it passes, nothing is recorded: the test does not pin the
+   missing behavior yet, so change the test.
 3. Implement.
-4. Run the same command with `--expect pass`. The `--expect fail` and `--expect pass` runs must use
-   the same command, word for word.
-5. Check the task's box in tasks.md.
+4. Run the same command, word for word, with `--expect pass`, and check the task's box in tasks.md.
 
-A task that adds no test (running existing tests to show other callers are unchanged) gets only the
-`--expect pass` run, and one line under `## No RED`: `- <task>: <why it has no failing run>`. The
-whole suite runs once, in `verify.md`. Never write lines under `## Test Runs` yourself; only the
-helper writes them.
+A task that adds no test (running existing tests to show other callers are unchanged) gets only an
+`--expect pass` run, and a line under `## No RED`: `- <task>: <why it has no failing run>`. Only the
+helper writes `## Test Runs`.
 
 ## 6. Choices without answers
 
@@ -83,23 +75,20 @@ stale, and the hook then blocks source edits.
 
 ## 7. When a task cannot be built as the design says
 
-Full path: when a task cannot be built as the design says (a decision relies on code that is not
-there) and going on would mean changing a decision, stop and report. If the user changes the
-design, go through `full-path.md` steps 4 to 6 again. A weakness the final review finds in code
-that does build is handled in step 8, not here.
+When a task cannot be built as the design says (a decision relies on code that is not there) and
+going on would mean changing a decision, stop and report. If the user changes the design, go
+through `full-path.md` steps 4 to 6 again. A weakness the final review finds in code that does build
+is handled in step 8, not here.
 
-Light path: when the fix turns out to change several entry points, an external contract or stored
-state (`light-path.md` step 3), say that the change moves to the full path, and stop.
+## 8. Final review
 
-## 8. Final review (full path only)
-
-1. Run `python3 "<plugin root>/scripts/osp_cli.py" final-review-start <change dir>`. It prints the
-   review file's path (`final.md`) and the change package's path (`final.package.md`): the diff and
-   the new files since `verification-start`, outside `openspec/`.
-2. Dispatch one fresh subagent with the Agent tool on model `opus`. Its prompt is the text of
-   `final-review.md` (in this skill's directory), followed by the change directory path, the review
-   file path and the package path, and nothing else: no summary of this conversation and no view
-   of yours.
+1. Run `$P final-review-start <change dir>`. It prints the review file's path (`final.md`) and the
+   change package's path (`final.package.md`): the diff and the new files since
+   `verification-start`, outside `openspec/`.
+2. Dispatch one fresh subagent with the Agent tool on model `opus`. Its prompt is: "Read
+   `<this skill's directory>/final-review.md` and follow it.", then the change directory path, the
+   review file path and the package path, and nothing else: no summary of this conversation and no
+   view of yours.
 3. Read the review file. Check each finding against the code first, then handle it once and write
    a row for it under `## Final Review` in verification.md:
    - Right, and fixable without changing a decision: fix it. For a behavior bug, write the test
@@ -114,7 +103,7 @@ state (`light-path.md` step 3), say that the change moves to the full path, and 
      and write it under `Decisions Made For You`.
    - Fixing it would change existing code outside this change: write it under `Deferred` as in
      step 9.
-4. Do not start a second review. The tests prove each fix, and the full run in `verify.md` shows
+4. Do not start a second review. The tests prove each fix, and the full run in step 10 shows
    nothing else broke.
 
 ## 9. Refactor
@@ -124,6 +113,17 @@ you found, now; then run the affected tests with `--expect pass` again. A clean-
 existing code goes under `Deferred` as a proposal with what it would touch. Ask the user when
 answers can come, and make it only if they approve.
 
-## 10. Verify
+## 10. Verify and report
 
-Read `verify.md` in this skill's directory and follow it.
+In one Bash call:
+1. fill verification.md, naming tests that exist: `Scenarios` (each `#### Scenario:` in the
+   change's specs, with the test that checks it), `Impact Map Evidence` (each entry point in
+   design.md's `## Impact Map`, with the test or code location that shows its action is done),
+   `Decisions` (each decision id, with its tasks and tests), and `Decisions Made For You` and
+   `Deferred` (the items, or `None`);
+2. run the whole suite: `$P test <change dir> full --expect pass -- <the project's full test command>`;
+3. run `$P check-verification <change dir>`.
+
+Fix what it reports and run steps 2 and 3 again until it passes. Never write a test-run line by
+hand. Handle `lifecycle.completed` once. Then report as `SKILL.md` says, with any `Open` finding
+first. (`verify.md` holds these steps for resuming a change whose tasks are all checked.)

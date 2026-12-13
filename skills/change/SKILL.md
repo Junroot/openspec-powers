@@ -29,8 +29,9 @@ template instead and say in the change that the helper could not run.
 ## Continue a change
 
 When the request names a change that already exists under `openspec/changes/`, do not create it
-again. Read its files and run `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>`,
-then start at the first row of this table that matches:
+again. In one Bash call, read its files and run `python3 "<plugin root>/scripts/osp_cli.py" current`
+and `python3 "<plugin root>/scripts/osp_cli.py" approval-status <change dir>`, then start at the first
+row of this table that matches:
 
 | The change has | Start at |
 |---|---|
@@ -40,6 +41,7 @@ then start at the first row of this table that matches:
 | approval `fresh` and no tasks.md | `full-path.md` step 7 |
 | `check-verification` passes | Report the change's state and stop: archiving is OpenSpec's step |
 | every task checked and a `verification.md` | `verify.md` |
+| tasks.md, a request to implement, and `current` prints `<name> light` | `implement-light.md` |
 | tasks.md, and a request to implement | `implement.md` step 1 |
 | tasks.md, and any other request | Report the change's state and stop: implementing is a separate request |
 
@@ -83,7 +85,8 @@ the design's fix section on the light path. This holds on both paths and at ever
 
 - Full path: read `full-path.md` in this skill's directory and follow it step by step.
 - Light path: read `light-path.md` in this skill's directory and follow it step by step.
-- A request to implement: read `implement.md` in this skill's directory and follow it, on either path.
+- A request to implement: read `implement-light.md` (light path) or `implement.md` in this skill's
+  directory, as the table above says, and follow it.
 
 Both files name the OpenSpec CLI commands to run, so this skill replaces OpenSpec's propose flow
 for the change; do not load another skill to write the artifacts.

@@ -1,8 +1,8 @@
 # Final review
 
 Instructions for the reviewer subagent of `implement.md` step 8. Dispatch it with the Agent tool on
-model `opus`, and pass this file's text followed by the change directory path, the review file path
-and the change package path.
+model `opus`, with a prompt that tells it to read this file and follow it, then the change directory
+path, the review file path and the change package path.
 
 ---
 

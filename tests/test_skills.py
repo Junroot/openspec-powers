@@ -41,7 +41,7 @@ class SkillsTest(unittest.TestCase):
 
 CHANGE = REPO_ROOT / "skills" / "change"
 CHANGE_FILES = ("SKILL.md", "full-path.md", "light-path.md", "builder-check.md", "design-review.md", "implement.md",
-                "verify.md", "final-review.md")
+                "implement-light.md", "verify.md", "final-review.md")
 FIXTURES = REPO_ROOT / "evaluation" / "fixtures"
 FIXTURE_WORDS = ("catalog_items", "discount", "statement", "invoice", "towon", "moneyformatter", "repric",
                  "reconcil", "supplier", "csv")
@@ -158,9 +158,28 @@ class ChangeSkillTest(unittest.TestCase):
         for needle in ("implement", "openspec-apply-change", "openspec-verify-change", "unless the user names"):
             self.assertIn(needle, description)
         table = skill.split("## Continue a change", 1)[1]
-        for needle in ("implement.md", "verify.md", "check-verification"):
+        for needle in ("implement.md", "implement-light.md", "verify.md", "check-verification", "osp_cli.py\" current"):
             self.assertIn(needle, table)
         self.assertLessEqual(len(skill), 6000)
+
+    def test_implement_light_steps(self):
+        # The light path's whole implementation in one short file: no read of implement.md, light-path.md or verify.md.
+        text = self.read("implement-light.md")
+        for needle in ("verification-start", "cat <change dir>/verification.md", "openspec instructions apply",
+                       "lifecycle.before", "lifecycle.completed", "## Callers checked", "wrapper", "Callers Evidence",
+                       "Reuse Check", "--expect fail", "--expect pass", "No RED", "full --expect pass",
+                       "check-verification", "Decisions Made For You", "Deferred", "Do not commit", "git clean",
+                       "In one Bash call"):
+            self.assertIn(needle, text)
+        for name in ("implement.md", "light-path.md", "verify.md"):
+            self.assertNotIn(name, text)
+        self.assertLessEqual(len(text), 4500)
+
+    def test_implement_batches_its_commands(self):
+        text = self.read("implement.md")
+        self.assertGreaterEqual(text.count("In one Bash call"), 2)
+        self.assertIn("cat <change dir>/verification.md", text)
+        self.assertIn("implement-light.md", text)
 
     def test_design_always_stops_at_tasks(self):
         skill = self.read("SKILL.md")
@@ -175,7 +194,7 @@ class ChangeSkillTest(unittest.TestCase):
 
     def test_implement_steps(self):
         text = self.read("implement.md")
-        for needle in ("osp_cli.py\" current", "Choose the path", "light-path.md", "approval-status",
+        for needle in ("osp_cli.py\" current", "Choose the path", "implement-light.md", "approval-status",
                        "openspec instructions apply", "lifecycle.before", "verification-start", "Reuse Check",
                        "--expect fail", "--expect pass", "No RED", "Decisions Made For You", "final-review-start",
                        "final-review.md", "opus", "Deferred", "Do not commit", "git clean", "verify.md"):
