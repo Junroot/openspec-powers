@@ -6,6 +6,7 @@ untracked files that existed then.
 """
 
 import json
+import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -30,10 +31,26 @@ def start_path(root: Path, change: str) -> Path:
     return Path(root) / STATE_DIR / START_DIR / ("%s.json" % change)
 
 
+# macOS's /usr/bin/git is an xcrun shim. In an OS sandbox that blocks its cache directory it still runs git but
+# exits 1 with "couldn't create cache file". xcrun_nocache skips the cache at about 2 s a call, so it is used only
+# after such a failure, and then for the rest of the process. Other systems never see the error.
+_XCRUN_CACHE_ERROR = "couldn't create cache file"
+_nocache = False
+
+
+def _git_once(root: Path, args: List[str], nocache: bool):
+    env = dict(os.environ, xcrun_nocache="1") if nocache else None
+    return subprocess.run(["git"] + args, cwd=str(root), capture_output=True, timeout=60, env=env)
+
+
 def _git_run(root: Path, args: List[str]) -> Tuple[Optional[str], str]:
     """(stdout, "") of a git command run in root, or (None, why) when git is missing or the command fails."""
+    global _nocache
     try:
-        done = subprocess.run(["git"] + args, cwd=str(root), capture_output=True, timeout=60)
+        done = _git_once(root, args, _nocache)
+        if done.returncode != 0 and not _nocache and _XCRUN_CACHE_ERROR in done.stderr.decode("utf-8", "replace"):
+            _nocache = True
+            done = _git_once(root, args, True)
     except (OSError, subprocess.SubprocessError) as e:
         return None, str(e) or type(e).__name__
     if done.returncode != 0:

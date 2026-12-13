@@ -1,14 +1,17 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from osp.package import (
     FINAL_FILE, MAX_NEW_FILE_BYTES, PACKAGE_FILE, FinalReviewDone, build_package, record_start, start_final_review,
 )
+from osp import package
 from osp.state import reviews_path
 
 NOW = datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc)
@@ -73,6 +76,22 @@ class PackageTest(unittest.TestCase):
         package = build_package(self.root, "c")
         self.assertIn("git failed", package)
         self.assertEqual(len(package.strip().split("\n")), 1)
+
+    def test_git_works_where_the_xcrun_cache_cannot_be_written(self):
+        # macOS's /usr/bin/git is an xcrun shim; in an OS sandbox that blocks its cache it prints the right output
+        # but exits 1 unless xcrun_nocache is set. This stand-in git fails the same way.
+        self.init()
+        real = shutil.which("git")
+        shim = self.root / "shim"
+        shim.mkdir()
+        (shim / "git").write_text('#!/bin/sh\n[ "$xcrun_nocache" = 1 ] || { echo "git: error: couldn\'t create '
+                                  'cache file" >&2; exit 1; }\nexec "%s" "$@"\n' % real, encoding="utf-8")
+        os.chmod(str(shim / "git"), 0o755)
+        with mock.patch.dict(os.environ, {"PATH": "%s%s%s" % (shim, os.pathsep, os.environ["PATH"])}), \
+                mock.patch.object(package, "_nocache", False):
+            start = json.loads(record_start(self.root, "c", NOW).read_text(encoding="utf-8"))
+            self.assertTrue(package._nocache)
+        self.assertTrue(start["base"], start)
 
     def test_git_error_is_kept_and_shown(self):
         # A git that fails inside a sandbox or a broken repository must say why, not just "no git".
