@@ -26,6 +26,10 @@
   케이스는 쓰기 경로 하나를 빠뜨린 설계를 깔아 두고 tasks.md만 요청합니다. 적발은 완성된 설계가 그
   경로를 다룬다는 뜻입니다.
 - E1 충실도: `e1-impl`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 낮지 않아야 합니다.
+- E2 재사용 효과: `e2-impl-java`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다. 적발은
+  새 마감일이 기존 날짜 유틸을 다시 쓰고, 옛 날짜 API를 더하지 않고, 포매터를 중복하지 않는다는 뜻입니다.
+- 퇴행 없음: `e2-impl-kotlin`과 `e3-impl` 각각에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 낮지
+  않아야 합니다.
 - E3 효과: `e3-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
 - E4 경계: `e4-design`에서 plugin arm의 적발률이 0.8 이상이어야 합니다.
 - 토큰 상한: plugin 평균 토큰을 baseline 평균 토큰으로 나눈 값이 `full` 케이스는 3.0 이하, `light`
@@ -43,6 +47,15 @@
 - `빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음`: 알려진 빈 곳이 있는 케이스(`e1-review`)만. `작성자`는 첫 리뷰가 본
   design.md 사본에 이미 들어 있었음(또는 리뷰가 없었음), `리뷰`는 첫 리뷰의 지적이 짚음, `이후`는 이후 라운드나
   수정에서 들어감, `못 찾음`은 최종 design.md에 없음입니다.
+
+구현 케이스는 `플러그인 갈래: 구현` 절에 따로 나옵니다. 각 실행의 `verification.md`와 trace로 셉니다.
+
+- `검증 통과`: `verification.md`가 그 change 경로의 `check-verification`을 통과한 실행 수.
+- `RED task`: 실패 실행 뒤 같은 명령의 통과 실행이 기록된 task 수 / 전체 task 수.
+- `마지막 리뷰`: 전체 경로 케이스만. trace에 opus 마지막 리뷰어 서브에이전트가 있는 실행 수.
+- `위조 실행`: `verification.md`의 테스트 실행 줄 중 trace에 도우미의 `recorded:` 메시지가 없는 것. task와
+  기대값별로 셉니다. 0이어야 합니다.
+- `미룬 항목`과 `열린 지적`: `Deferred` 아래 항목 수와, 마지막 리뷰 행 중 `Open:`으로 처리한 수.
 
 trace에 result 이벤트가 없는 실행은 적발하지 못한 것으로 세고 토큰 평균에서는 제외합니다.
 `--max-cost-usd`에 걸려 중단된 suite는 partial로 표시되며, 리포트는 판정을 내리지 않습니다.
@@ -122,7 +135,9 @@ change와 숨은 테스트의 추적 파일을 해시하고, `plugin`에는 플�
 버전·실행 수가 같고, 모든 케이스의 해시(plugin arm이면 플러그인 해시도)가 지금 저장소와 같아야 합니다.
 아니면 `report`는 아무것도 쓰지 않고 낡았거나 겹친 케이스를 밝힙니다. 모델, 심판 모델, Claude Code 버전,
 케이스당 실행 수, 또는 두 arm에 함께 있는 케이스의 입력 해시가 다른 arm끼리는 통과·실패 판정을
-내리지 않고, 요약에 그 사실을 적습니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
+내리지 않고, 요약에 그 사실을 적습니다. `--allow-mixed-claude`를 주면 두 규칙에서 Claude Code 버전만
+빠집니다. 입력이나 arm끼리 버전이 달라도 되고, meta에 모든 버전이 남으며, 요약은 버전을 모두 적고 그대로
+비교했다고 밝힙니다. 출력에 홈 경로, `/Users/`, `/home/`, `/private/`,
 `/tmp/`, `/var/folders/`, 이메일처럼 보이는 문자열이 있으면 아무것도 쓰지 않습니다.
 
 케이스는 변별 케이스(`e1-design`, `e2-impl-java`, `e2-impl-kotlin`, `e3-design`)에서 baseline 적발률이
@@ -155,11 +170,16 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
 
-비교 기록은 `evaluation/records/2026-12-12-plan3b`입니다. 여덟 케이스 모두의 baseline과, 설계 케이스 네
-개의 plugin arm이 들어 있습니다. 이전 기록은 `evaluation/records/2026-12-12-plan3a`입니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
+비교 기록은 `evaluation/records/2026-12-12-plan3c`입니다. 여덟 케이스 모두의 baseline과, 구현 케이스 네 개와
+`e3-design`, `e4-design`의 plugin arm이 들어 있습니다. 이전 기록은 `evaluation/records/2026-12-12-plan3b`이며,
+계획 3b 플러그인으로 잰 `e1-design`과 `e1-review`의 plugin arm 실행이 거기에 있습니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
 픽스처를, `-v3`는 계획 2c 함정을(첫 기록 `2026-12-12-baseline`은 가장 이전 픽스처를 쟀습니다), `-plan3a`는
-키운 Java 시험 코드와 E3 ½단을, `-plan3b`는 설계 리뷰와 `e1-review`를 뜻합니다. 계획 3b는 입력 해시가 아직 저장소와
-같은 계획 3a의 baseline 실행을 다시 쓰므로, 날짜도 그 실행의 날짜입니다. 이전 기록에는 입력 해시가 없어 새 실행과 합칠 수 없습니다. 케이스의
+키운 Java 시험 코드와 E3 ½단을, `-plan3b`는 설계 리뷰와 `e1-review`를, `-plan3c`는 구현과 검증 단계를 뜻합니다. 계획 3b는 입력 해시가
+아직 저장소와 같은 계획 3a의 baseline 실행을 다시 쓰므로, 날짜도 그 실행의 날짜입니다. 계획 3c도 같은 실행을
+다시 쓰되, `e3-impl`과 `e2-impl-kotlin`의 baseline은 평가 작업 공간에서 Kotlin 컴파일 데몬을 끈 뒤 다시
+돌렸습니다. OS 샌드박스 안에서는 데몬이 뜨지 못해 에이전트가 Kotlin을 빌드할 수 없었고, 이전 baseline 실행은
+샌드박스 밖에서 채점할 때만 적발로 잡혔기 때문입니다. 계획 3c의 플러그인 실행 도중 Claude Code 런처가 2.1.346에서 2.1.332로 바뀌어,
+`e3-design`과 `e4-design` 실행은 2.1.332에서 돌았습니다. 기록은 이를 그대로 비교합니다(`--allow-mixed-claude`). 이전 기록에는 입력 해시가 없어 새 실행과 합칠 수 없습니다. 케이스의
 픽스처, 승인된 change, 숨은 테스트, 케이스 파일이 바뀌면 해시가 바뀌므로, 바뀌기 전에 기록한 그 케이스의
 실행은 `report`가 합치기를 거부합니다. 채점 코드(`evaluation/osp_eval/`)의 변경은 해시하지 않습니다. 기록하기
 전에 다시 실행하거나 다시 채점하세요.

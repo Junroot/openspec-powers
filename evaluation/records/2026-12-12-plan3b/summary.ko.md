@@ -1,5 +1,7 @@
 [English](summary.md) | 한국어
 
+현재 기록은 [계획 3c](../2026-12-12-plan3c/summary.ko.md)입니다. 이 기록은 비교용으로 남겨 두며, plugin arm의 `e1-design`과 `e1-review` 실행이 여기에 있습니다.
+
 # 평가 요약
 
 - 날짜: 2026-12-12

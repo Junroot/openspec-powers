@@ -1,5 +1,7 @@
 English | [한국어](summary.ko.md)
 
+The current record is [Plan 3c](../2026-12-12-plan3c/summary.md); this one is kept for comparison, and holds the plugin arm's `e1-design` and `e1-review` runs.
+
 # Eval summary
 
 - Date: 2026-12-12

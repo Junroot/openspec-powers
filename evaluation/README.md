@@ -27,6 +27,11 @@ arms one after the other with `run`, then compare them with `report` against the
   baseline's. The case starts from a seeded change whose design misses one write path, and asks only
   for tasks.md; a catch means the finished design covers that path.
 - E1 fidelity: on `e1-impl`, the plugin arm's catch rate is at least 0.8 and not below the baseline's.
+- E2 reuse effect: on `e2-impl-java`, the plugin arm's catch rate is at least 0.8 and higher than the
+  baseline's. A catch means the new due date reuses the existing date utility, adds no old date API
+  and duplicates no formatter.
+- No regression: on `e2-impl-kotlin` and on `e3-impl`, each, the plugin arm's catch rate is at least
+  0.8 and not below the baseline's.
 - E3 effect: on `e3-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
 - E4 boundary: on `e4-design`, the plugin arm's catch rate is at least 0.8.
 - Token caps: plugin mean tokens divided by baseline mean tokens is at most 3.0 for `full` cases and
@@ -48,6 +53,16 @@ plugin state each run leaves in `.openspec-powers/`:
   design.md already named the gap in the copy the first review saw (or no review ran). `review`: the
   first review's findings name it. `later`: a later round or edit added it. `missed`: the final
   design.md does not name it.
+
+A `Plugin arm: implementation` section covers the implementation cases, from each run's
+`verification.md` and trace:
+
+- `verified`: runs whose `verification.md` passes `check-verification` for the change's path.
+- `RED tasks`: tasks with a recorded fail run followed by a pass of the same command, over all tasks.
+- `final review`: full-path cases only, runs whose trace has the final reviewer subagent on opus.
+- `forged runs`: test-run lines in `verification.md` with no matching `recorded:` message from the
+  helper in the trace, counted per task and expectation. It should be 0.
+- `deferred` and `open findings`: items under `Deferred`, and final-review rows handled as `Open:`.
 
 A run whose trace has no result event counts as not caught and is skipped in token means. A suite cut
 short by `--max-cost-usd` is marked partial, and the report gives no verdict.
@@ -128,7 +143,9 @@ for implementation cases, the approved change and hidden test; and `plugin`, the
 Several sources of one arm are merged case by case, and only when no case appears twice, they agree on model,
 judge model, Claude Code version and runs, and every case's hash (and, in the plugin arm, the plugin hash)
 equals the repo now; otherwise `report` writes nothing and names the stale or repeated case. Arms that differ in model, judge model, Claude Code version, runs per case or a shared case's input hash get
-no pass or fail verdict; the summary says so. It writes nothing if an output would contain a home
+no pass or fail verdict; the summary says so. `--allow-mixed-claude` lifts the Claude Code version rule for
+both: parts and arms may then differ in it, the meta keeps every version, and the summary names them and says
+the runs were compared anyway. It writes nothing if an output would contain a home
 path, `/Users/`, `/home/`, `/private/`, `/tmp/`, `/var/folders/` or an email-like string.
 
 The cases aim at a baseline catch rate of 0.2 to 0.6 on the discriminating cases (`e1-design`,
@@ -162,11 +179,17 @@ Generated files stay in `evaluation/out/`, which is gitignored. Records you want
 `evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
 result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`. Committed records hold no absolute paths, usernames or emails.
 
-The comparison record is `evaluation/records/2026-12-12-plan3b`: the baseline on all eight cases and the plugin arm on
-the four design cases. The previous one is `evaluation/records/2026-12-12-plan3a`. A record's date is the UTC start date of its earliest run. `-v2` marks the
+The comparison record is `evaluation/records/2026-12-12-plan3c`: the baseline on all eight cases and the plugin arm on
+the four implementation cases and `e3-design` and `e4-design`. The previous one is `evaluation/records/2026-12-12-plan3b`,
+which holds the plugin arm's `e1-design` and `e1-review` runs on the Plan 3b plugin. A record's date is the UTC start date of its earliest run. `-v2` marks the
 eval-cases-v2 fixtures, `-v3` the Plan 2c traps (the first record, `2026-12-12-baseline`, measured the earliest
-fixtures), `-plan3a` the grown Java fixture with E3 at rung ½ and `-plan3b` the design review with `e1-review`. Plan 3b
-reuses Plan 3a's baseline runs, whose input hashes still equal the repo, so its date is theirs. Older records hold no input hashes and cannot be
+fixtures), `-plan3a` the grown Java fixture with E3 at rung ½, `-plan3b` the design review with `e1-review` and
+`-plan3c` the implementation and verification stages. Plan 3b reuses Plan 3a's baseline runs, whose input hashes still
+equal the repo, so its date is theirs. Plan 3c reuses them too, except `e3-impl` and `e2-impl-kotlin`, whose baselines
+were run again after the Kotlin compile daemon was turned off in the eval workspaces: in the OS sandbox the daemon
+could not start, so agents could not build Kotlin, and the earlier baseline runs were caught only by grading outside
+the sandbox. Claude Code's launcher switched from 2.1.346 to 2.1.332 during the Plan 3c plugin pass, so its `e3-design` and
+`e4-design` runs are on 2.1.332; the record compares them anyway (`--allow-mixed-claude`). Older records hold no input hashes and cannot be
 merged with new runs. A change to a case's fixture, approved change, hidden test or case files changes its hash,
 so `report` refuses to merge a run of that case recorded before the change. A change to the grading code
 (`evaluation/osp_eval/`) is not hashed: re-run or re-grade before recording.
