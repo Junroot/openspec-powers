@@ -52,7 +52,13 @@ class RepoTest(unittest.TestCase):
                 self.assertIn(f"]({korean.name})", en_text, "English doc must link the Korean one")
                 self.assertIn(f"]({english.name})", ko_text, "Korean doc must link the English one")
                 # Commands and paths are not translated, and both docs keep the same sections.
-                self.assertEqual(fence.findall(ko_text), fence.findall(en_text))
+                # Diagrams are translated, so only their number has to match.
+                en_blocks, ko_blocks = fence.findall(en_text), fence.findall(ko_text)
+                diagram = re.compile(r"^```mermaid\b")
+                self.assertEqual([b for b in ko_blocks if not diagram.match(b)],
+                                 [b for b in en_blocks if not diagram.match(b)])
+                self.assertEqual(len([b for b in ko_blocks if diagram.match(b)]),
+                                 len([b for b in en_blocks if diagram.match(b)]))
                 self.assertEqual(
                     len(re.findall(r"^#{1,6} ", ko_text, re.M)), len(re.findall(r"^#{1,6} ", en_text, re.M))
                 )

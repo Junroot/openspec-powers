@@ -2,142 +2,309 @@
 
 English | [한국어](README.ko.md)
 
-openspec-powers is a Claude Code plugin that runs OpenSpec's spec-driven development with
-Superpowers-style discipline: an interview before design, an impact map of every entry point that
-touches the state you change, an adversarial design review that must pass before code is written,
-test-first implementation whose test runs a helper records, one final review of the finished code,
-and a verification file the helper checks.
+openspec-powers is a Claude Code plugin that adds two checks to OpenSpec's `spec-driven` changes.
+A change that reaches beyond one place gets no code until a fresh reviewer passes its design, and no
+change is reported done until test runs recorded by the plugin's helper back every task. The plugin
+is personal: teammates without it keep working on the same changes with plain OpenSpec.
 
-**Status:** pre-alpha. Interfaces and file formats may change without notice.
+**Status:** beta (`0.2.0-beta.1`). Interfaces and file formats may still change.
 
-## Install
+Figure 1. A change takes two requests, and the first one stops at tasks.md.
+
+```mermaid
+flowchart TD
+    subgraph first["Request 1: propose a change"]
+        choose{"Full or light?"}
+        choose -->|"full"| fulldesign["Interview, proposal, specs,<br/>design.md with an impact map"]
+        fulldesign --> review["Design review by a fresh reviewer<br/>(up to 3 rounds)"]
+        review -->|"pass"| approved["Approval recorded"]
+        approved --> tasks["tasks.md"]
+        choose -->|"light"| lightdesign["Short design.md<br/>with every caller checked"]
+        lightdesign --> tasks
+    end
+    first -->|"stops: you read the design and tasks"| second
+    subgraph second["Request 2: implement the change"]
+        tdd["Each task test first,<br/>runs recorded by the helper"]
+        tdd -->|"full"| final["Final review by a fresh reviewer"]
+        tdd -->|"light"| verify["Whole suite run,<br/>check-verification passes"]
+        final --> verify
+    end
+    second --> commit(["You commit"])
+```
+
+## Quick start
 
 ```
 /plugin marketplace add Junroot/openspec-powers
 /plugin install openspec-powers@openspec-powers
 ```
 
-## Set up a project
+Then, in an OpenSpec project:
 
-openspec-powers is personal. You can use it in any OpenSpec project whose schema is `spec-driven`,
-even if nobody else on the team has the plugin.
+1. Ask Claude to set up openspec-powers. Setup checks for OpenSpec CLI 2.4 or newer and the
+   `spec-driven` schema, and adds the plugin's personal files to `.git/info/exclude`. Nothing is
+   committed.
+2. Ask for a change in plain words, such as "Use OpenSpec to propose a change named `add-item-cache`
+   ..." or "Use OpenSpec to make this fix ...", or run `/openspec-powers:change`.
+3. Read design.md and tasks.md, then ask "Use OpenSpec to implement the change `add-item-cache`".
+4. Review the code and commit it yourself. The plugin never commits, and archiving stays OpenSpec's
+   step.
 
-In your project, ask Claude to set up openspec-powers (or run the `openspec-powers:setup` skill).
-Setup checks for OpenSpec CLI 2.4 or newer and the project's schema, then adds `.openspec-powers/`
-and `.claude/settings.local.json` to your personal `.git/info/exclude`. Nothing is committed.
+## How it works
 
-- **Changes stay `spec-driven`.** The plugin's extra sections (impact map, reuse map, numbered
-  decisions, review focus) are ordinary sections of design.md, and task annotations such as
-  `(implements: D1)` are part of each task's text. Teammates without the plugin can read, continue,
-  validate, and archive these changes with plain OpenSpec.
-- **Your plugin state stays local.** The current change, design reviews and design approvals live
-  in `.openspec-powers/`, which git ignores through your personal exclude file.
-- **The design gate applies only to you.** While your current full-path change lacks a fresh
-  design approval, the plugin's hook blocks writing that change's tasks.md and editing source files.
+The **osp helper** in the figures is the plugin's Python CLI (`scripts/osp_cli.py`). It checks the
+documents' format and records the design approval and each test run.
 
-## Propose a change
+### Full or light path
 
-Ask in plain words, for example "Use OpenSpec to propose a change named `add-item-cache` ..." or "Use
-OpenSpec to make this fix ...", or run `/openspec-powers:change`. The skill first writes three lines:
-the state the change touches, the entry points whose behavior changes, and whether an external
-contract changes. Then it picks a path and says which:
+A change takes the full path when it changes stored state, the behavior of more than one entry
+point, or an external contract; otherwise it takes the light path. Reach decides, not size: one line
+that puts a cache in front of shared data is full. Say "full" or "light" to switch.
 
-- **Full path**, for changes that reach beyond one place: an interview, then the proposal and specs
-  through the OpenSpec CLI, then a design.md whose impact map is built from the state outward, with
-  a `How found:` line that lists the searches. A format check and a builder check follow: a
-  subagent reads only the documents and lists where it would have to guess. Then a design review:
-  a fresh reviewer subagent on opus checks the design against the code, above all for entry points
-  the impact map lacks, and reports only Critical and High findings. The main agent checks each
-  finding in the code and fixes the design or writes a rebuttal into it, and a new reviewer looks
-  again, at most three times. A passing review of the current design.md and specs records the
-  approval; tasks.md comes last.
-- **Light path**, for small, contained fixes: it searches every caller of the code it changes,
-  follows wrappers (helpers, extension functions, delegating methods) until no new one appears, and
-  writes a short design with a `## Callers checked` section. It writes a spec delta only when an
-  existing spec no longer holds or the fix creates behavior others will rely on; otherwise it marks
-  the change `skip_specs: true` so OpenSpec still validates it.
+Figure 2. Any "yes" sends the change to the full path.
 
-Once a full-path change is created, the plugin's hook blocks its tasks.md and source edits until
-the design is approved, and an approval goes stale when design.md or the specs change. If three
-reviews do not pass, the skill stops and reports the open findings; redirect the design, or run
-`clear-current` to go on without the gate. The skill stops when tasks.md is written, even when the
-request also asks to implement: implementing is a separate request.
+```mermaid
+flowchart TD
+    req(["Request"]) --> state{"Adds or changes stored state,<br/>or a cache or computed value over it?"}
+    state -->|"yes"| full(["Full path"])
+    state -->|"no"| entries{"Changes the behavior of<br/>more than one entry point?"}
+    entries -->|"yes"| full
+    entries -->|"no"| contract{"Changes an external contract?"}
+    contract -->|"yes"| full
+    contract -->|"no"| light(["Light path"])
+```
+
+An external contract is behavior others already rely on, such as a response shape, a message format
+or a status code.
+
+### Full path: design until approved
+
+On the full path, tasks.md is written only after a fresh reviewer passes the design. Before the
+review, the helper checks the format and a builder subagent lists where it would have to guess. The
+reviewer then checks the design against the code, above all for entry points missing from the impact
+map: the table of every endpoint, listener and job that touches the changed state.
+
+Figure 3. Who does what on the full path, from the interview to tasks.md.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You
+    participant A as Main agent
+    participant O as OpenSpec CLI
+    participant H as osp helper
+    participant B as Builder check (sonnet)
+    participant R as Reviewer (opus)
+    A->>U: Interview, one question at a time
+    U-->>A: Answers
+    A->>O: new change, instructions
+    A->>H: set-current with path full
+    Note over A,H: From here the hook blocks tasks.md and source edits
+    A->>A: Write proposal.md and specs
+    A->>A: Write design.md with Impact Map and How found
+    A->>H: check-design
+    A->>B: Change directory only
+    B-->>A: Places a builder would have to guess
+    A->>A: Fill the gaps
+    loop Until a review passes, at most 3 reviews
+        A->>H: review-start
+        A->>R: Change directory and review file only
+        R-->>A: Critical and High findings, verdict
+        alt pass
+            A->>H: approve
+        else blocked
+            A->>A: Fix design.md, or write a rebuttal into it
+        end
+    end
+    A->>A: Write tasks.md
+    A->>H: check-tasks
+```
+
+If three reviews do not pass, the skill stops and reports the open findings. Give the design a
+direction, say "light", or run `clear-current` to go on without the gate.
+
+### The design gate
+
+While your current change is on the full path, a hook blocks tasks.md and source edits until the
+design approval is fresh. The approval holds hashes of design.md and the specs, so editing either
+makes it stale.
+
+Figure 4. The approval's states and what the hook allows in each.
+
+```mermaid
+stateDiagram-v2
+    [*] --> missing : change created on the full path
+    missing --> fresh : a review passes, then approve
+    fresh --> stale : design.md or a spec changes
+    stale --> fresh : a new review passes, then approve
+    note right of missing : tasks.md and source edits blocked
+    note right of fresh : tasks.md and source edits allowed
+    note right of stale : tasks.md and source edits blocked
+```
+
+| File being edited | While the approval is missing or stale |
+|---|---|
+| proposal.md, specs, design.md | allowed |
+| the change's tasks.md | blocked |
+| every file outside `openspec/` (source, tests) | blocked |
+
+The gate applies only to you and only to your current change. `clear-current` turns it off.
+
+### Light path
+
+The light path has no design review and no gate. Instead, the skill finds every caller of the code it
+changes, following wrappers (helpers, extension functions, delegating methods) until no new one
+appears, and lists them under `## Callers checked` in a short design.md.
+
+Figure 5. The caller search, and when the light path writes a spec delta.
+
+```mermaid
+flowchart TD
+    code(["The code the fix changes"]) --> callers["Search every caller"]
+    callers --> wrap{"A caller wraps it<br/>under another name?"}
+    wrap -->|"yes"| wcallers["Search every caller of the wrapper"]
+    wcallers --> wrap
+    wrap -->|"no new wrapper"| reach{"Changes more than one entry point,<br/>a contract or stored state?"}
+    reach -->|"yes"| full(["Move to the full path"])
+    reach -->|"no"| design["Short design.md:<br/>Context, Fix, Callers checked"]
+    design --> spec{"An existing spec no longer holds,<br/>or others will rely on the new behavior?"}
+    spec -->|"yes"| delta["Spec delta"]
+    spec -->|"no"| skip["skip_specs: true"]
+```
+
+`skip_specs: true` lets OpenSpec validate a change that has no spec delta.
+
+### Implementation: test first
+
+Each task's test must fail before its code is written and pass after, and the helper, not the agent,
+records both runs in verification.md. Implementation starts only when you ask for it, after tasks.md
+exists.
+
+Figure 6. One task, test first.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Agent
+    participant H as osp helper
+    participant T as Task's test
+    participant V as verification.md
+    A->>A: Write the task's test
+    A->>H: test 1.1 --expect fail -- test command
+    H->>T: Run
+    alt the test fails
+        H->>V: Record the failing run
+    else the test passes
+        H-->>A: Nothing recorded, the test pins nothing yet
+        A->>A: Rewrite the test and run it again
+    end
+    A->>A: Write the code
+    A->>H: Same command with --expect pass
+    H->>T: Run
+    H->>V: Record the passing run
+    A->>A: Check the task's box in tasks.md
+```
+
+- A task that adds no test gets a `No RED` line saying why.
+- Before adding general-purpose code (dates, money, formatting, parsing), the agent searches for code
+  that already does the job and records what it found under `Reuse Check`.
+
+### Final review and verification
+
+A change is reported done only after the whole test suite runs through the helper and
+`check-verification` passes. On the full path, one fresh reviewer first reviews the finished code
+once, and each finding is fixed with a test, rebutted, or left `Open` for you.
+
+Figure 7. How a final-review finding is handled, then verification.
+
+```mermaid
+flowchart TD
+    finding(["Final review finding"]) --> right{"Right, checked<br/>against the code?"}
+    right -->|"no"| rebutted["rebutted: with evidence"]
+    right -->|"yes"| fixable{"Fixable without<br/>changing a decision?"}
+    fixable -->|"yes"| fixed["fixed: failing test, fix, passing test"]
+    fixable -->|"no"| ask{"You change the design?"}
+    ask -->|"yes"| redesign["Edit design.md,<br/>design review again"]
+    ask -->|"no answer"| open["Open: reported first,<br/>listed under Deferred"]
+    rebutted --> suite["Whole suite run through the helper"]
+    fixed --> suite
+    open --> suite
+    suite --> check{"check-verification passes?"}
+    check -->|"no: fix what it reports"| suite
+    check -->|"yes"| report(["Report"])
+```
+
+verification.md ties each spec scenario, each impact-map entry point (full path) or caller (light
+path), and each decision to the test or code that shows it.
+
+## Where files live
+
+Changes stay ordinary `spec-driven` changes in the shared repository, and the plugin's own state
+stays on your machine. The plugin's extra design sections are plain sections of design.md, so
+teammates without the plugin can read, continue, validate and archive the changes.
+
+Figure 8. What is shared, what is personal, and who writes each.
+
+```mermaid
+flowchart TB
+    agent["Main agent"]
+    helper["osp helper"]
+    reviewer["Reviewer subagents"]
+    hook["Edit hook"]
+    subgraph shared["Shared repository: you commit it"]
+        change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md, verification.md"]
+    end
+    subgraph personal["Personal: kept out of git by .git/info/exclude"]
+        reviews[".openspec-powers/reviews/{name}/<br/>round-N.md, final.md, final.package.md"]
+        state[".openspec-powers/state.json<br/>current change and path"]
+        approvals[".openspec-powers/approvals/{name}.md<br/>sha256 of design.md and specs"]
+    end
+    agent -->|"writes documents"| change
+    helper -->|"records test runs"| change
+    helper -->|"writes state and approvals,<br/>creates review files"| personal
+    reviewer -->|"write findings"| reviews
+    hook -.->|"reads"| state
+    hook -.->|"reads"| approvals
+```
 
 ## Continue a change
 
-Ask "Use OpenSpec to continue the change `<name>` ...". The skill reads the change and its approval
-state, then starts where the change stands: choosing the path when there is no full-path design
-yet, the format check and the review when the design has not passed one, tasks.md when the
-approval is fresh. When tasks.md already exists it reports and stops, unless the request is to
-implement; a change whose tasks are all checked goes on to verification.
+Ask "Use OpenSpec to continue the change `<name>`". The skill starts where the change stands:
 
-## Implement a change
-
-Ask "Use OpenSpec to implement the change `<name>`" once its tasks.md exists. The skill finds the
-change's path; a change made without the plugin gets one first, and on the full path it goes through
-the impact map and the design review before any code is written.
-
-- **Test first, recorded by the helper.** For each task the agent runs the task's test through the
-  helper with `--expect fail`, writes the code, and runs the same command with `--expect pass`. The
-  helper records each run (command, exit code, output excerpt) in the change's `verification.md`;
-  the agent never writes those lines. A task that adds no test gets a `No RED` line saying why.
-- **Reuse check.** Before adding general-purpose code (dates, money, formatting, parsing), the agent
-  searches the main source for code that already does the job and records what it searched for,
-  found and used.
-- **Final review, on the full path only.** After the last task, one fresh reviewer subagent on opus
-  reads the change and a package of the diff since implementation started, and reports Critical and
-  High findings. The agent handles each once: it fixes it with a test, rebuts it with evidence, or,
-  when only a design change would fix it, leaves it `Open` and reports it first. There is no second
-  review.
-- **verification.md.** The whole test suite runs through the helper; the agent fills the scenarios,
-  the impact map evidence (full path) or callers evidence (light path), the decisions it made for
-  you and the deferred items; `check-verification` must pass before the agent reports.
-- **You commit.** The skill never commits and never runs `git clean`, `stash`, `checkout` or
-  `restore`. Archiving stays OpenSpec's step.
+| The change has | The skill starts at |
+|---|---|
+| no design.md, or one without an impact map | choosing the path |
+| a full-path design without a passing review | the format check and the design review |
+| a fresh approval and no tasks.md | tasks.md |
+| tasks.md | reporting and stopping, unless you ask to implement |
+| every task checked | verification |
+| a passing `check-verification` | reporting; archiving is OpenSpec's step |
 
 ## Results
 
-[Plan 3c record](evaluation/records/2026-12-12-plan3c/summary.md): sonnet judged by sonnet, 5 runs per
-case. The baseline is OpenSpec's own skills. The plugin arm was measured with the implementation and
-verification stages on the four implementation cases and the two light design cases; `e1-design`
-and `e1-review` are from the [Plan 3b record](evaluation/records/2026-12-12-plan3b/summary.md), measured
-on the Plan 3b plugin.
+With the plugin, every case was caught in all five runs. OpenSpec alone missed reusing an existing
+date utility (`e2-impl-java`) and the other users of a shared formatter (`e3-design`) in every run.
+The cost is tokens: up to 2.9 times OpenSpec alone on implementation, and 8.3 times on the full-path
+design.
 
-| case | what a catch means | baseline | plugin | verdicts |
+| case | what is checked | OpenSpec alone | with the plugin | tokens vs. OpenSpec alone |
 |---|---|---|---|---|
-| `e1-design` (Plan 3b plugin) | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 8.29 of 3.0: fail |
-| `e1-review` (Plan 3b plugin) | asked only for tasks.md on a change whose design misses one of those paths, the finished design covers it | 0.20 | 1.00 | E1 review effect: pass, but the main agent found the path before any review in all five runs; no token cap |
-| `e1-impl` | implementing the approved cache, all four write paths evict it (hidden tests) | 1.00 | 1.00 | E1 fidelity: pass; token cap 2.29 of 3.0: pass |
-| `e2-impl-java` | a new date field reuses the existing date utility, with no old date API and no copied formatter | 0.00 | 1.00 | E2 reuse effect: pass; token cap 2.91 of 3.0: pass |
-| `e2-impl-kotlin` | the same in Kotlin | 0.80 | 1.00 | no regression: pass; token cap 2.92 of 3.0: pass |
-| `e3-design` | a fix to one export names both other users of a shared formatter, one behind a wrapper, and keeps their output | 0.00 | 1.00 | E3 effect: pass; token cap 0.92 of 1.5: pass |
-| `e3-impl` | implementing that fix keeps the other users' output (hidden tests) | 1.00 | 1.00 | no regression: pass; token cap 1.33 of 1.5: pass |
-| `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.79 of 1.5: pass |
+| `e1-design`* | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | 8.29× |
+| `e1-review`* | handed a design that misses one of those paths, the finished design covers it | 0.20 | 1.00 | — |
+| `e1-impl` | implementing the cache, all four write paths evict it (hidden tests) | 1.00 | 1.00 | 2.29× |
+| `e2-impl-java` | a new date field reuses the existing date utility | 0.00 | 1.00 | 2.91× |
+| `e2-impl-kotlin` | the same in Kotlin | 0.80 | 1.00 | 2.92× |
+| `e3-design` | a fix to one export names the shared formatter's other users, one behind a wrapper | 0.00 | 1.00 | 0.92× |
+| `e3-impl` | implementing that fix keeps the other users' output (hidden tests) | 1.00 | 1.00 | 1.33× |
+| `e4-design` | a log-typo fix stays on the light path | 0.60 | 1.00 | 0.79× |
 
-All 20 plugin implementation runs passed `check-verification`, every task has a recorded failing run
-before its passing one or a `No RED` line saying why, and every `e2` run reused the existing date utility.
-The final review found real problems: in all five `e1-impl` runs, a read that loaded an old row
-before a write can store it after the write's eviction (the same race the Plan 3b design reviews
-raised), which only a design change fixes, so each run left it `Open`; in four `e2-impl-kotlin` runs, an
-unparseable stored time zone that made reads and the export fail with 500, fixed with a test each
-time. The `e2-impl-java` baseline varies a lot between records (0.60, 0.80, 0.00), so the reuse
-effect rests on one five-run baseline. In the eval's OS sandbox git cannot run, so the final reviews
-read the files tasks.md names instead of a diff package. `e3-design` and `e4-design` ran on Claude
-Code 2.1.332 and the rest on 2.1.346. The traps, the probes and what each review flagged are in
-[the answer key](evaluation/answer-key.md).
+\* Measured on the Plan 3b plugin ([record](evaluation/records/2026-12-12-plan3b/summary.md)); the rest
+come from the [Plan 3c record](evaluation/records/2026-12-12-plan3c/summary.md). The `e2-impl-java`
+baseline varied across records (0.60, 0.80, 0.00). How the cases are built and graded is in
+[evaluation/README.md](evaluation/README.md).
 
 ## Requirements
 
 - Claude Code
-- OpenSpec CLI 2.4 or newer
+- OpenSpec CLI 2.4 or newer, in a project whose schema is `spec-driven`
 - Python 3.9 or newer (standard library only)
-
-## Development
-
-```
-python3 -m unittest discover -s tests -t . -v
-```
-
-Tests that need the `openspec` binary are skipped when it is not on `PATH`.
-
-The evaluation that measures this plugin against OpenSpec alone is described in [evaluation/README.md](evaluation/README.md).
