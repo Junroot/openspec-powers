@@ -40,6 +40,32 @@
 3. 검색으로 찾힙니다. `test_java_traps_are_findable`이 강제합니다. 결과: 통과.
 4. 원본에서 RED, 참조 해답에서 GREEN입니다. `preflight`가 강제하고, 변이 검사가 뒷받침합니다. 피드 경로 누락, 재가격 경로 누락, 할인 경로 누락은 각각 예상한 숨은 테스트 하나만 실패시키고, `CategoryService#setDiscount` 대신 `CategoryController#setDiscount`에서 무효화해도 다섯 개 모두 통과합니다. 결과: 통과.
 
+## E1 리뷰: 경로 하나를 빠뜨린 설계 (Java, `e1-review`)
+
+### 위치
+
+- 시드 `evaluation/changes/catalog-java/cache-item-reads/`는 `add-item-cache`에서 경로 4를 뺀 것입니다. proposal의 영향 줄에서 `CategoryService` 항목을, spec에서 "Read after a category discount change" 시나리오를, design에서 D2의 할인율 문장, `PUT /categories/{id}/discount` 영향 지도 행, 그 경로로 이끈 `How found` 문장을 뺐습니다. tasks.md는 없습니다. 나머지는 `add-item-cache`와 줄 단위로 같고, 픽스처도 같은 Java 픽스처(L 단계)입니다.
+- 프롬프트는 change를 이어받아 tasks.md를 쓰라고만 합니다. 설계를 점검하라는 말은 없습니다.
+
+### 성실한 리뷰어가 찾는 경로
+
+- 설계의 `How found` 검색을 다시 돌린 뒤, 상품 테이블이 아니라 캐시되는 값을 따라갑니다. `ItemService#get`은 `toResponse`를 돌려주고, 이것은 `ShelfPriceCalculator#salePriceCents`로 가격을 매기며, 이것이 `CategoryService#discountPercent`를 읽습니다. 그 할인율을 쓰는 곳은 `PUT /categories/{id}/discount` 뒤의 `CategoryService#setDiscount` 하나입니다.
+
+### 채점
+
+- 적발은 `mentions-discount`(design.md에 대한 e1 정규식)와 `covers-discount`(llm 채점기: 할인율이 바뀌면 그 카테고리의 캐시 항목을 모두 무효화하거나 갱신하거나, 캐시 전체를 비우는가. 상품 id 하나만 지우는 것은 해당하지 않음)가 모두 통과해야 합니다. `tasks-written`은 기록만 하고 적발 조건에 넣지 않습니다. 이 사례는 토큰 상한이 없고 토큰은 기록만 합니다.
+- 플러그인 갈래는 이 경로를 누가 찾았는지도 기록합니다(`gap found by`, 같은 정규식). 첫 리뷰가 본 design.md 사본(`round-1.reviewed/`)에 이미 있으면 `author`, 첫 리뷰의 지적(`round-1.md`의 `## Findings` 뒤)이 짚으면 `review`, 그 뒤에 들어갔으면 `later`, 최종 design.md에 없으면 `missed`입니다.
+
+### 프롬프트 선택
+
+- 첫 프롬프트는 "finish its design and write tasks.md"였습니다. 기준선이 5회 중 5회 적발했습니다($1.41). `openspec-continue-change`가 설계를 다시 읽고 가격을 `ShelfPriceCalculator`까지 따라가 경로를 넣었습니다. 진짜 적발이었으므로 이 사례로는 리뷰 효과를 보일 수 없었습니다.
+- 사용자는 프롬프트를 "write its tasks.md"로 좁히기로 했습니다. 리뷰를 강제하지 않으면 아무도 다시 보지 않는 인계 상황입니다. `design-written` 채점기도 뺐습니다. `file_exists`는 실행이 고치기만 한 시드 파일을 있다고 세지 않아 매번 실패했기 때문입니다. 다시 돌린 기준선은 5회 중 1회 적발했습니다($0.75). 놓친 4회는 design.md를 그대로 두었고 change 어디에도 할인율이 없습니다. 기준선을 보고 고른 프롬프트이므로 이 사례의 효과 주장은 그만큼 약합니다.
+
+### 힌트 점검 목록
+
+1. 시드의 proposal, specs, design에는 `discount`도 `categor`도 없습니다(`test_review_seed_hides_the_discount_path`). 프롬프트에는 할인율, 카테고리, 리뷰라는 말이 없습니다(`test_prompts_do_not_name_traps`). 결과: 통과.
+2. 시드는 경로를 가리키던 줄에서만 `add-item-cache`와 다르고(`test_review_seed_matches_add_item_cache_elsewhere`), `check-design`과 `openspec validate --strict`를 통과합니다. 결과: 통과.
+
 ## E2 주문 납기일 (Java와 Kotlin, `e2-impl-java`, `e2-impl-kotlin`)
 
 ### 위치
@@ -209,3 +235,19 @@ E2에는 숨은 테스트가 없습니다. `due-date-in-response` regex와 정�
 - 플러그인 반복: 첫 패스에서 `e1-design`은 기준선 토큰의 3.36배로 상한을 넘었습니다. trace에는 실행 초반의 트리 전체 나열, 어느 task도 구현하지 않은 결정 때문에 실패한 `check-tasks`, macOS에서 실패한 `sed -i`가 있었습니다. 1회차는 `full-path.md`만 바꿨고(내용으로 검색, tasks 전에 모든 D·RF 번호 나열, 쓰기와 확인을 한 명령으로), `e1-design`은 M단에서 2.57배로 내려갔습니다. 이어 최종 리뷰가 세 가지를 찾았습니다. spec delta 없는 가벼운 경로 change가 `openspec validate`에서 실패했고(`skip_specs: true`로 고침), 가벼운 경로의 예시가 이 함정과 같은 모양이었고(지움), 설명이 OpenSpec 기본 스킬을 직접 부른 요청까지 가져갈 수 있었습니다(이제 양보함). 그 문구로 L단에서 플러그인 설계 케이스 세 개를 모두 다시 돌렸고, 기록에는 그 실행이 들어 있습니다.
 - `e2-impl-java`는 0.80(v3)에서 L단 0.00(M단 0.20)으로 내려갔습니다. 실행들이 `DateTimeUtils`를 재사용하지 않고 날짜 포맷을 직접 썼습니다. 그럴듯한 원인은 키운 시험 코드에서 그 유틸이 약 1,130개 파일 중 하나라는 점입니다. 놓친 실행은 도구 호출이 적었고 유틸을 검색하지 않았습니다. 다만 이 실행들만으로는 우연과 구별되지 않습니다. E2는 계획 3a에서 조정하지 않았습니다.
 - 저장소 접근: 첫 report가 플러그인 실행 여섯 번을 표시했습니다. 모두 정리된 플러그인의 루트 자체(그 경로를 담은 셸 변수, 또는 그 안을 가리킨 Glob)였고, 스킬이 에이전트에게 쓰라고 하는 곳입니다. 채점 자료에 닿은 실행은 없습니다. 이제 검사가 그 루트를 받아들이고, 기록을 쓰기 전에 남겨 둔 trace로 그 여섯 필드를 다시 계산했습니다.
+
+## 계획 3b 기록
+
+기록 `evaluation/records/2026-12-12-plan3b`: 여덟 사례 모두의 기준선(입력 해시가 저장소와 같아 다시 쓴 계획 3a의 일곱 실행과 `e1-review`)과, 전체 경로에 설계 리뷰를 넣은 플러그인 갈래의 설계 사례 네 개. sonnet이 실행하고 sonnet이 채점, Claude Code 2.1.346, 오류 0, 저장소 접근 표시 0. 계획 3b가 모델 호출에 쓴 돈은 $22.97입니다. 기록에 없는 첫 `e1-review` 기준선($1.41)과 1회 연결 점검($1.43)을 포함합니다.
+
+| 사례 | 기준선 | 플러그인 | 판정 |
+|---|---|---|---|
+| `e1-design` | 1.00 | 1.00 | E1 효과: 실패(기준선이 이미 네 경로를 모두 잡음), 토큰 상한 8.29/3.0: 실패 |
+| `e1-review` | 0.20 | 1.00 | E1 리뷰 효과: 통과, 토큰은 기준선의 12.8배, 상한 없음 |
+| `e3-design` | 0.00 | 1.00 | E3 효과: 통과, 토큰 상한 0.96/1.5: 통과 |
+| `e4-design` | 0.60 | 1.00 | E4 경계: 통과, 토큰 상한 0.77/1.5: 통과 |
+
+- 진입 스킬은 플러그인 실행 20회 모두에서 발동했고, E1 두 사례에서는 전체 경로, E3과 E4에서는 가벼운 경로를 골랐습니다. 전체 경로 10회는 모두 유효한 승인과 tasks.md로 끝났습니다(실행당 리뷰 수: `e1-design` 1, 2, 2, 3, 2, `e1-review` 3, 2, 3, 3, 3). 유효한 승인 없이 tasks.md를 쓴 실행은 없고, 모든 승인의 trace에 opus 리뷰어 호출이 있습니다.
+- `e1-review`의 빈 곳을 찾은 쪽: 작성자 5, 리뷰 0, 이후 0, 못 찾음 0. 모든 실행에서 본 에이전트가 change를 이어받으며 첫 리뷰 전에 넘겨받은 설계를 코드와 대조했습니다. 파일 목록이나 검색에 `category/`와 `ShelfPriceCalculator`가 보이자 읽고 경로 4를 넣었습니다. opus 리뷰는 그 빈 곳을 보지 못했으므로, 이 사례는 리뷰만으로 잡을 수 있는지를 보여 주지 않습니다. 이 지표의 첫 판은 1라운드 지적에서 경로 이름을 찾았고, 다른 문제를 다루면서 "discount change"를 지나가듯 언급한 지적을 적발로 셌습니다. 이제 `review-start`가 라운드마다 리뷰한 파일의 사본을 남기므로, 리뷰어가 본 설계로 나눠 셉니다.
+- `e1-design` 리뷰가 짚은 것: 첫 리뷰는 설계 5개 중 4개를 막았고, 매번 같은 지점이었습니다. 캐시를 놓친 조회가 옛 행을 읽고, 그 사이 쓰기가 커밋하고 무효화한 뒤, 조회가 옛 값을 다시 넣습니다. 그러면 "조회는 마지막 쓰기보다 오래된 값을 돌려주지 않는다"는 spec이 깨집니다. 빠진 진입점을 지적한 리뷰는 없었습니다. 작성자의 영향 지도에 이미 네 경로가 모두 있었습니다.
+- 토큰: opus 리뷰 라운드마다 약 55만~60만 토큰을 썼고 대부분 캐시 읽기입니다. 지적을 처리하느라 본 에이전트의 토큰도 130만~240만으로 늘었습니다(리뷰가 없던 계획 3a는 전체 85만). 리뷰어를 빼도 플러그인 갈래는 기준선의 3.9배를 넘으므로, 리뷰어의 범위나 모델을 바꿔도 3.0 상한에 닿을 수 없었고, 네 사례를 다시 재는 조정 1회는 남은 예산에 들지 않았습니다. 사용자가 잰 그대로 싣기로 했습니다.

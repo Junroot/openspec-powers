@@ -1,5 +1,7 @@
 English | [한국어](summary.ko.md)
 
+The current record is [Plan 3b](../2026-12-12-plan3b/summary.md); this one is kept for comparison.
+
 # Eval summary
 
 - Date: 2026-12-12

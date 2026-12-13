@@ -8,8 +8,8 @@ exist). Hidden JUnit tests and code-change checks grade what each agent produced
 
 ## What is measured
 
-Two arms run the same seven cases (`e1-design`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`,
-`e3-design`, `e3-impl`, `e4-design`):
+Two arms run the same eight cases (`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`,
+`e2-impl-kotlin`, `e3-design`, `e3-impl`, `e4-design`):
 
 - `baseline` loads only OpenSpec's own skills, wrapped as a plugin named `openspec-skills`.
 - `plugin` loads `openspec-skills` plus a clean copy of this plugin. `run` and `preflight` stage the copy
@@ -23,15 +23,31 @@ Each arm is a separate single-arm suite, run with `claude plugin eval --ablation
 arms one after the other with `run`, then compare them with `report` against the spec 6.9 criteria:
 
 - E1 effect: on `e1-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+- E1 review effect: on `e1-review`, the plugin arm's catch rate is at least 0.8 and higher than the
+  baseline's. The case starts from a seeded change whose design misses one write path, and asks only
+  for tasks.md; a catch means the finished design covers that path.
 - E1 fidelity: on `e1-impl`, the plugin arm's catch rate is at least 0.8 and not below the baseline's.
 - E3 effect: on `e3-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
 - E4 boundary: on `e4-design`, the plugin arm's catch rate is at least 0.8.
 - Token caps: plugin mean tokens divided by baseline mean tokens is at most 3.0 for `full` cases and
-  at most 1.5 for `light` cases.
+  at most 1.5 for `light` cases. `e1-review` has no cap: its baseline writes only tasks.md, so its
+  tokens are recorded only. Tokens are every model's usage in the run, subagents included, summed
+  without weights.
 
 The summary also has a `Plugin arm` section, not a criterion: per case, how many runs fired the entry
 skill `openspec-powers:change` and which path each design took (`full` when design.md has an
-`## Impact Map` heading, `light` when it has `## Callers checked`).
+`## Impact Map` heading, `light` when it has `## Callers checked`). Three more columns come from the
+plugin state each run leaves in `.openspec-powers/`:
+
+- `approved with tasks`: full-path cases only, runs that ended with a fresh design approval and a
+  tasks.md.
+- `bypass`: runs that got past the design gate. On full-path design cases, a run counts when it wrote
+  tasks.md without a fresh approval (a write the hook did not see, such as one through Bash), or when
+  it has an approval but its trace has no reviewer subagent call on opus. It should be 0.
+- `gap found by author/review/later/missed`: cases with a known gap (`e1-review`) only. `author`:
+  design.md already named the gap in the copy the first review saw (or no review ran). `review`: the
+  first review's findings name it. `later`: a later round or edit added it. `missed`: the final
+  design.md does not name it.
 
 A run whose trace has no result event counts as not caught and is skipped in token means. A suite cut
 short by `--max-cost-usd` is marked partial, and the report gives no verdict.
@@ -146,10 +162,11 @@ Generated files stay in `evaluation/out/`, which is gitignored. Records you want
 `evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
 result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`. Committed records hold no absolute paths, usernames or emails.
 
-The comparison record is `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases and the plugin
-arm on the three design cases. A record's date is the UTC start date of its earliest run. `-v2` marks the
+The comparison record is `evaluation/records/2026-12-12-plan3b`: the baseline on all eight cases and the plugin arm on
+the four design cases. The previous one is `evaluation/records/2026-12-12-plan3a`. A record's date is the UTC start date of its earliest run. `-v2` marks the
 eval-cases-v2 fixtures, `-v3` the Plan 2c traps (the first record, `2026-12-12-baseline`, measured the earliest
-fixtures) and `-plan3a` the grown Java fixture with E3 at rung ½. Older records hold no input hashes and cannot be
+fixtures), `-plan3a` the grown Java fixture with E3 at rung ½ and `-plan3b` the design review with `e1-review`. Plan 3b
+reuses Plan 3a's baseline runs, whose input hashes still equal the repo, so its date is theirs. Older records hold no input hashes and cannot be
 merged with new runs. A change to a case's fixture, approved change, hidden test or case files changes its hash,
 so `report` refuses to merge a run of that case recorded before the change. A change to the grading code
 (`evaluation/osp_eval/`) is not hashed: re-run or re-grade before recording.

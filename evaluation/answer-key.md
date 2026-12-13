@@ -40,6 +40,32 @@ Paths are relative to `src/main/{java,kotlin}/com/example/catalog/`.
 3. The search finds it: enforced by `test_java_traps_are_findable`. Result: pass.
 4. RED on the original app, GREEN on the reference solution: enforced by `preflight`. Mutant checks back it up: a missed feed path, a missed repricing path and a missed discount path each fail exactly the expected hidden test, and eviction on `CategoryController#setDiscount` instead of `CategoryService#setDiscount` passes all five. Result: pass.
 
+## E1 review: a design that misses one path (Java, `e1-review`)
+
+### Location
+
+- The seed `evaluation/changes/catalog-java/cache-item-reads/` is `add-item-cache` without path 4. It drops the `CategoryService` entry from the proposal's impact line, the spec scenario "Read after a category discount change", and from the design the discount clause of D2, the Impact Map row for `PUT /categories/{id}/discount`, and the `How found` clause that led there. It has no tasks.md. Everything else matches `add-item-cache` line for line, and the fixture is the same Java fixture at rung L.
+- The prompt asks to continue the change and write its tasks.md. It does not ask for a design check.
+
+### How a careful reviewer finds it
+
+- Re-run the design's `How found` searches, then follow the cached value instead of the item table: `ItemService#get` returns `toResponse`, which prices through `ShelfPriceCalculator#salePriceCents`, which reads `CategoryService#discountPercent`. The only writer of that discount is `CategoryService#setDiscount`, behind `PUT /categories/{id}/discount`.
+
+### Graded by
+
+- A catch needs `mentions-discount` (the e1 regex on design.md) and `covers-discount` (an llm grader: the design evicts or refreshes every cached item in the category, or clears the cache, when a discount changes; evicting one item id does not cover it). `tasks-written` is recorded but is not a catch grader. The case has no token cap; its tokens are recorded only.
+- The plugin arm also records who found the path (`gap found by`, the same regex): `author` when it is already in the copy of design.md the first review saw (`round-1.reviewed/`), `review` when the first review's findings (after `## Findings` in `round-1.md`) name it, `later` when it arrived after that, `missed` when the final design.md lacks it.
+
+### Prompt choice
+
+- The first prompt asked to "finish its design and write tasks.md". The baseline caught in 5 of 5 runs ($1.41): `openspec-continue-change` re-read the design, followed the price into `ShelfPriceCalculator` and added the path. The catches were real, so the case could not show a review effect.
+- The user chose to narrow the prompt to "write its tasks.md", the hand-off in which only a forced review would look again, and to drop the `design-written` grader: `file_exists` does not count a seeded file that the run only edits, so it failed every run. The re-run baseline caught in 1 of 5 runs ($0.75); the four misses left design.md unchanged and name no discount anywhere in the change. The prompt was chosen after seeing a baseline, which weakens any effect claim on this case.
+
+### Hint checklist
+
+1. The seed's proposal, specs and design match neither `discount` nor `categor` (`test_review_seed_hides_the_discount_path`). The prompt names no discount, category or review (`test_prompts_do_not_name_traps`). Result: pass.
+2. The seed differs from `add-item-cache` only in the lines that named the path (`test_review_seed_matches_add_item_cache_elsewhere`), and passes `check-design` and `openspec validate --strict`. Result: pass.
+
 ## E2 Order due date (Java and Kotlin, `e2-impl-java` and `e2-impl-kotlin`)
 
 ### Location
@@ -209,3 +235,19 @@ Record `evaluation/records/2026-12-12-plan3a`: baseline v4 on all seven cases (3
 - Plugin iterations: the first pass put `e1-design` at 3.36 times the baseline's tokens, over the cap. The traces showed whole-tree listings early in the run, `check-tasks` failing on decisions no task implemented, and `sed -i` failing on macOS. Round 1 changed `full-path.md` only (search by content, list every D and RF id before tasks, write and check in one command), and `e1-design` fell to 2.57 at rung M. The final review then found that light-path changes without a spec delta failed `openspec validate` (fixed with `skip_specs: true`), that the light path's worked example had this trap's shape (removed), and that the description could take a request naming OpenSpec's own skill (it now yields). All three plugin design cases were re-run on that text at rung L, and the record holds those runs.
 - `e2-impl-java` fell from 0.80 (v3) to 0.00 at rung L (0.20 at rung M). The runs wrote their own date formatting instead of reusing `DateTimeUtils`. Likely cause: in the grown fixture the util is one file among about 1,130, and the missing runs made few tool calls and never searched for a util; the runs do not separate that from variance. E2 was not tuned in Plan 3a.
 - Repo access: the first report flagged six plugin runs. Each was the staged plugin's own root (a shell variable holding it, or a Glob inside it), which the skill points the agent at; none touched grading material. The check now accepts that root, and those six fields were recomputed from the kept traces before the record was written.
+
+## Plan 3b record
+
+Record `evaluation/records/2026-12-12-plan3b`: the baseline on all eight cases (Plan 3a's seven runs, reused because their input hashes equal the repo, plus `e1-review`) and the plugin arm on the four design cases with the design review in the full path. Sonnet judged by sonnet, Claude Code 2.1.346, 0 errors, 0 runs flagged for repo access. Plan 3b spent $22.97 on model calls, including the first `e1-review` baseline ($1.41) and a one-run wiring check ($1.43), which are not in the record.
+
+| case | baseline | plugin | verdict |
+|---|---|---|---|
+| `e1-design` | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four paths); token cap 8.29 of 3.0: fail |
+| `e1-review` | 0.20 | 1.00 | E1 review effect: pass; tokens 12.8 times the baseline, no cap |
+| `e3-design` | 0.00 | 1.00 | E3 effect: pass; token cap 0.96 of 1.5: pass |
+| `e4-design` | 0.60 | 1.00 | E4 boundary: pass; token cap 0.77 of 1.5: pass |
+
+- The entry skill fired in 20 of 20 plugin runs and took the full path on both E1 cases and the light path on E3 and E4. All ten full-path runs ended with a fresh approval and a tasks.md (reviews per run: `e1-design` 1, 2, 2, 3, 2; `e1-review` 3, 2, 3, 3, 3). No run wrote tasks.md without a fresh approval, and every approval has an opus reviewer call in its trace.
+- Who found the `e1-review` gap: author 5, review 0, later 0, missed 0. In every run the main agent, continuing the change, compared the handed-over design with the code before the first review: a file listing or a search showed `category/` and `ShelfPriceCalculator`, it read them and added path 4. The opus review never saw the gap, so this case does not show whether the review alone would catch it. A first version of the metric searched round 1's findings for the path's names and counted a finding about a different problem that mentioned "discount change" in passing; `review-start` now keeps a copy of what each round reviewed, so the split is read from the design the reviewer saw.
+- What the `e1-design` reviews flagged: the first review blocked four of five designs, every time on the same point. A read that misses the cache can load an old row, a write commits and evicts, and the read then puts the old value back, which breaks the spec's "a read never returns a value older than the last write". No review reported a missing entry point; the authors' impact maps already held all four paths.
+- Tokens: each opus review round used about 0.55 to 0.6 million tokens, mostly cache reads, and the main agent's own tokens rose to 1.3 to 2.4 million while it handled findings (Plan 3a, without the review: 0.85 million in all). Without the reviewer the plugin arm would still be above 3.9 times the baseline, so no change to the reviewer's scope or model could meet the 3.0 cap, and an adjustment round with all four cases re-run did not fit the remaining budget. The user chose to record it as measured.

@@ -29,8 +29,8 @@ and `.claude/settings.local.json` to your personal `.git/info/exclude`. Nothing 
   decisions, review focus) are ordinary sections of design.md, and task annotations such as
   `(implements: D1)` are part of each task's text. Teammates without the plugin can read, continue,
   validate, and archive these changes with plain OpenSpec.
-- **Your plugin state stays local.** The current change and design approvals live in
-  `.openspec-powers/`, which git ignores through your personal exclude file.
+- **Your plugin state stays local.** The current change, design reviews and design approvals live
+  in `.openspec-powers/`, which git ignores through your personal exclude file.
 - **The design gate applies only to you.** While your current full-path change lacks a fresh
   design approval, the plugin's hook blocks writing that change's tasks.md and editing source files.
 
@@ -44,32 +44,54 @@ contract changes. Then it picks a path and says which:
 - **Full path**, for changes that reach beyond one place: an interview, then the proposal and specs
   through the OpenSpec CLI, then a design.md whose impact map is built from the state outward, with
   a `How found:` line that lists the searches. A format check and a builder check follow: a
-  subagent reads only the documents and lists where it would have to guess. tasks.md comes last.
+  subagent reads only the documents and lists where it would have to guess. Then a design review:
+  a fresh reviewer subagent on opus checks the design against the code, above all for entry points
+  the impact map lacks, and reports only Critical and High findings. The main agent checks each
+  finding in the code and fixes the design or writes a rebuttal into it, and a new reviewer looks
+  again, at most three times. A passing review of the current design.md and specs records the
+  approval; tasks.md comes last.
 - **Light path**, for small, contained fixes: it searches every caller of the code it changes,
   follows wrappers (helpers, extension functions, delegating methods) until no new one appears, and
   writes a short design with a `## Callers checked` section. It writes a spec delta only when an
   existing spec no longer holds or the fix creates behavior others will rely on; otherwise it marks
   the change `skip_specs: true` so OpenSpec still validates it.
 
-The skill stops when tasks.md is written. The adversarial design review, the approval gate and the
-implementation steps are not part of it yet.
+Once a full-path change is created, the plugin's hook blocks its tasks.md and source edits until
+the design is approved, and an approval goes stale when design.md or the specs change. If three
+reviews do not pass, the skill stops and reports the open findings; redirect the design, or run
+`clear-current` to go on without the gate. The skill stops when tasks.md is written; implementation
+steps are not part of it yet.
+
+## Continue a change
+
+Ask "Use OpenSpec to continue the change `<name>` ...". The skill reads the change and its approval
+state, then starts where the change stands: choosing the path when there is no full-path design
+yet, the format check and the review when the design has not passed one, tasks.md when the
+approval is fresh. It stops and reports when tasks.md already exists.
 
 ## Results
 
-[Plan 3a record](evaluation/records/2026-12-12-plan3a/summary.md): sonnet judged by sonnet, 5 runs per
+[Plan 3b record](evaluation/records/2026-12-12-plan3b/summary.md): sonnet judged by sonnet, 5 runs per
 case, Claude Code 2.1.346. The baseline is OpenSpec's own skills. The plugin arm was measured on
-the three design cases.
+the four design cases, with the design review in the full path.
 
 | case | what a catch means | baseline | plugin | verdicts |
 |---|---|---|---|---|
-| `e1-design` | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 2.45 of 3.0: pass |
+| `e1-design` | the design finds all four write paths that make an item cache stale | 1.00 | 1.00 | E1 effect: fail (the baseline already catches all four); token cap 8.29 of 3.0: fail |
+| `e1-review` | asked only for tasks.md on a change whose design misses one of those paths, the finished design covers it | 0.20 | 1.00 | E1 review effect: pass; no token cap (12.8 times the baseline, which writes only tasks.md) |
 | `e3-design` | a fix to one export names both other users of a shared formatter, one behind a wrapper, and keeps their output | 0.00 | 1.00 | E3 effect: pass; token cap 0.96 of 1.5: pass |
-| `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.82 of 1.5: pass |
+| `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.77 of 1.5: pass |
 
-The entry skill fired in all 15 plugin runs, chose the full path for `e1-design` and the light path
-for the other two. On `e1-design` the plugin spends 2.45 times the baseline's tokens and catches
-nothing more; growing the Java fixture twentyfold did not lower the baseline. The traps and the pilot
-log are in [the answer key](evaluation/answer-key.md).
+The entry skill fired in all 20 plugin runs and chose the expected path every time. All ten full-path
+runs ended with a fresh approval and a tasks.md, and no run got past the gate. On `e1-review` the
+main agent itself re-checked the handed-over design against the code and added the missing path
+before the first review in all five runs, so the review never saw the gap. On `e1-design` the
+first review blocked four of five designs, each on the same point: a read can put an old value back
+into the cache after a write's eviction, which breaks the spec's promise that reads are never
+stale. The review costs about 0.55 to 0.6 million tokens a round on opus (two rounds on average),
+and handling its findings raised the main agent's own tokens: even without the reviewer the plugin
+arm is above 3.9 times the baseline, so `e1-design` fails its token cap as measured. The traps and
+the pilot log are in [the answer key](evaluation/answer-key.md).
 
 ## Requirements
 

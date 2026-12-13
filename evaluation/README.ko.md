@@ -8,8 +8,8 @@
 
 ## 무엇을 측정하나
 
-두 arm이 같은 일곱 케이스(`e1-design`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`, `e3-design`,
-`e3-impl`, `e4-design`)를 실행합니다.
+두 arm이 같은 여덟 케이스(`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`,
+`e3-design`, `e3-impl`, `e4-design`)를 실행합니다.
 
 - `baseline`은 `openspec-skills`라는 플러그인으로 감싼 OpenSpec 자체 스킬만 로드합니다.
 - `plugin`은 `openspec-skills`에 이 플러그인의 깨끗한 사본을 더해 로드합니다. `run`과 `preflight`가 사본을
@@ -22,15 +22,27 @@
 하나씩 차례로 실행한 뒤, `report`로 두 arm을 spec 6.9 기준에 따라 비교합니다.
 
 - E1 효과: `e1-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
+- E1 리뷰 효과: `e1-review`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다. 이
+  케이스는 쓰기 경로 하나를 빠뜨린 설계를 깔아 두고 tasks.md만 요청합니다. 적발은 완성된 설계가 그
+  경로를 다룬다는 뜻입니다.
 - E1 충실도: `e1-impl`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 낮지 않아야 합니다.
 - E3 효과: `e3-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
 - E4 경계: `e4-design`에서 plugin arm의 적발률이 0.8 이상이어야 합니다.
 - 토큰 상한: plugin 평균 토큰을 baseline 평균 토큰으로 나눈 값이 `full` 케이스는 3.0 이하, `light`
-  케이스는 1.5 이하여야 합니다.
+  케이스는 1.5 이하여야 합니다. `e1-review`는 상한이 없습니다. baseline이 tasks.md만 쓰므로 토큰은 기록만
+  합니다. 토큰은 서브에이전트를 포함해 실행에 쓰인 모든 모델의 사용량을 가중치 없이 더한 값입니다.
 
 요약에는 기준이 아닌 `플러그인 갈래` 절도 있습니다. 케이스마다 진입 스킬 `openspec-powers:change`가 발동한
 실행 수와, 설계가 어느 경로를 밟았는지(design.md에 `## Impact Map` 제목이 있으면 `full`, `## Callers checked`가
-있으면 `light`)를 보여 줍니다.
+있으면 `light`)를 보여 줍니다. 각 실행이 `.openspec-powers/`에 남긴 플러그인 상태로 세 열을 더 셉니다.
+
+- `승인 후 tasks`: 전체 경로 케이스만. 유효한 설계 승인과 tasks.md로 끝난 실행 수.
+- `우회`: 설계 게이트를 넘어간 실행 수. 전체 경로 설계 케이스에서, 유효한 승인 없이 tasks.md를 쓴 실행(Bash처럼
+  훅이 보지 못한 쓰기)이나, 승인은 있는데 trace에 opus 리뷰어 서브에이전트 호출이 없는 실행을 셉니다. 0이어야
+  합니다.
+- `빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음`: 알려진 빈 곳이 있는 케이스(`e1-review`)만. `작성자`는 첫 리뷰가 본
+  design.md 사본에 이미 들어 있었음(또는 리뷰가 없었음), `리뷰`는 첫 리뷰의 지적이 짚음, `이후`는 이후 라운드나
+  수정에서 들어감, `못 찾음`은 최종 design.md에 없음입니다.
 
 trace에 result 이벤트가 없는 실행은 적발하지 못한 것으로 세고 토큰 평균에서는 제외합니다.
 `--max-cost-usd`에 걸려 중단된 suite는 partial로 표시되며, 리포트는 판정을 내리지 않습니다.
@@ -143,10 +155,11 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
 
-비교 기록은 `evaluation/records/2026-12-12-plan3a`입니다. 일곱 케이스 모두의 baseline v4와, 설계 케이스 세
-개의 plugin arm이 들어 있습니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
+비교 기록은 `evaluation/records/2026-12-12-plan3b`입니다. 여덟 케이스 모두의 baseline과, 설계 케이스 네
+개의 plugin arm이 들어 있습니다. 이전 기록은 `evaluation/records/2026-12-12-plan3a`입니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
 픽스처를, `-v3`는 계획 2c 함정을(첫 기록 `2026-12-12-baseline`은 가장 이전 픽스처를 쟀습니다), `-plan3a`는
-키운 Java 시험 코드와 E3 ½단을 뜻합니다. 이전 기록에는 입력 해시가 없어 새 실행과 합칠 수 없습니다. 케이스의
+키운 Java 시험 코드와 E3 ½단을, `-plan3b`는 설계 리뷰와 `e1-review`를 뜻합니다. 계획 3b는 입력 해시가 아직 저장소와
+같은 계획 3a의 baseline 실행을 다시 쓰므로, 날짜도 그 실행의 날짜입니다. 이전 기록에는 입력 해시가 없어 새 실행과 합칠 수 없습니다. 케이스의
 픽스처, 승인된 change, 숨은 테스트, 케이스 파일이 바뀌면 해시가 바뀌므로, 바뀌기 전에 기록한 그 케이스의
 실행은 `report`가 합치기를 거부합니다. 채점 코드(`evaluation/osp_eval/`)의 변경은 해시하지 않습니다. 기록하기
 전에 다시 실행하거나 다시 채점하세요.
