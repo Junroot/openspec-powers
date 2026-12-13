@@ -236,6 +236,10 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(self._git(ws, "status", "--porcelain"), "")
         self.assertTrue((ws / "openspec" / "changes" / "add-item-cache" / "design.md").is_file())
         self.assertIn(str(self.tools / "m2"), (ws / ".mvn" / "maven.config").read_text(encoding="utf-8"))
+        # The Kotlin compile daemon writes under the real user's ~/Library and binds a port; the run's OS sandbox
+        # allows neither, so the build compiles in process.
+        self.assertIn("-Dkotlin.compiler.daemon=false",
+                      (ws / ".mvn" / "maven.config").read_text(encoding="utf-8").splitlines())
         self.assertFalse((ws / "target").exists())
         self.assertEqual((self.home / ".mavenrc").read_text(encoding="utf-8").splitlines(), [
             "export JAVA_HOME=%s/jdk" % self.tools,

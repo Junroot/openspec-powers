@@ -22,7 +22,10 @@ if [ "$change" != "-" ]; then
 fi
 
 mkdir -p .mvn
-printf '%s\n' '-o' '-Dmaven.repo.local=.m2/repository' "-Dmaven.repo.local.tail=$tool_dir/m2" > .mvn/maven.config
+# The Kotlin compile daemon writes under the real user's ~/Library and binds a port, which the run's OS sandbox
+# denies; compile in process instead (Java builds ignore the property).
+printf '%s\n' '-o' '-Dmaven.repo.local=.m2/repository' "-Dmaven.repo.local.tail=$tool_dir/m2" \
+  '-Dkotlin.compiler.daemon=false' > .mvn/maven.config
 
 # mvn sources ~/.mavenrc: pin the JDK, and make Mockito attach as an agent with a tmpdir the sandbox allows.
 mockito=$(find "$tool_dir/m2/org/mockito/mockito-core" -name 'mockito-core-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null | sort | tail -n 1 || true)
