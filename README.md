@@ -114,8 +114,8 @@ on the Plan 3b plugin.
 | `e3-impl` | implementing that fix keeps the other users' output (hidden tests) | 1.00 | 1.00 | no regression: pass; token cap 1.33 of 1.5: pass |
 | `e4-design` | a log-typo fix stays light: no spec delta and no full-path sections | 0.60 | 1.00 | E4 boundary: pass; token cap 0.79 of 1.5: pass |
 
-All 20 plugin implementation runs passed `check-verification`, every task that adds a test has a
-recorded failing run before its passing one, and every `e2` run reused the existing date utility.
+All 20 plugin implementation runs passed `check-verification`, every task has a recorded failing run
+before its passing one or a `No RED` line saying why, and every `e2` run reused the existing date utility.
 The final review found real problems: in all five `e1-impl` runs, a read that loaded an old row
 before a write can store it after the write's eviction (the same race the Plan 3b design reviews
 raised), which only a design change fixes, so each run left it `Open`; in four `e2-impl-kotlin` runs, an

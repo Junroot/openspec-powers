@@ -56,6 +56,64 @@ class RecordTestTest(unittest.TestCase):
         excerpt = [l for l in self.v.read_text(encoding="utf-8").split("\n") if l.startswith("  > ")]
         self.assertEqual(excerpt, ["  > line %d" % i for i in range(30 - EXCERPT_LINES, 30)])
 
+    def test_excerpt_skips_the_build_tool_trailer(self):
+        maven = [
+            "[ERROR] Failures: ",
+            "[ERROR]   CacheTest.writeEvicts:66 expected:<After> but was:<Before>",
+            "[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0",
+            "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project app: There are test failures.",
+            "[ERROR] ",
+            "[ERROR] Please refer to target/surefire-reports for the individual test results.",
+            "[ERROR] Please refer to dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.",
+            "[ERROR] -> [Help 1]",
+            "[ERROR] ",
+            "[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+            "[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+            "[ERROR] ",
+            "[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+            "[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+        ]
+        gradle = ["CacheTest > writeEvicts() FAILED", "    expected: <After> but was: <Before>", "",
+                  "FAILURE: Build failed with an exception.", "", "* What went wrong:",
+                  "Execution failed for task ':test'.", "", "* Try:", "> Run with --scan to get full insights.", "",
+                  "BUILD FAILED in 3s"]
+        for lines, wanted in ((maven, "expected:<After> but was:<Before>"), (gradle, "expected: <After> but was: <Before>")):
+            with self.subTest(tool=lines[0]):
+                self.v.write_text(render_template(TEMPLATE, "light"), encoding="utf-8")
+                script = "import sys\nprint(%r)\nsys.exit(1)" % "\n".join(lines)
+                record_test(self.change, "1.1", "fail", [PY, "-c", script], now=NOW)
+                excerpt = "\n".join(l for l in self.v.read_text(encoding="utf-8").split("\n") if l.startswith("  > "))
+                self.assertIn(wanted, excerpt)
+                self.assertNotIn("Help 1", excerpt)
+                self.assertNotIn("Run with --scan", excerpt)
+
+    def test_excerpt_falls_back_to_the_last_lines_when_all_are_trailer(self):
+        script = "import sys\nprint('[ERROR] -> [Help 1]')\nsys.exit(1)"
+        record_test(self.change, "1.1", "fail", [PY, "-c", script], now=NOW)
+        self.assertIn("  > [ERROR] -> [Help 1]", self.v.read_text(encoding="utf-8"))
+
+    def test_a_detached_grandchild_does_not_hold_the_run(self):
+        # A daemon the build starts in its own session (outside the process group) can keep the output open.
+        pid_file = self.root / "daemon.pid"
+        daemon = "import os, time; os.setsid(); open(%r, 'w').write(str(os.getpid())); time.sleep(30)" % str(pid_file)
+        script = ("import subprocess, sys, time\n"
+                  "subprocess.Popen([sys.executable, '-c', %r])\n"
+                  "time.sleep(1)\nprint('suite done')\n" % daemon)
+        started = time.time()
+        try:
+            recorded, message = record_test(self.change, "full", "pass", [PY, "-c", script], timeout=15, now=NOW)
+            self.assertLess(time.time() - started, 10)
+            self.assertTrue(recorded, message)
+        finally:
+            deadline = time.time() + 5
+            while not pid_file.is_file() and time.time() < deadline:
+                time.sleep(0.1)
+            if pid_file.is_file() and pid_file.read_text().strip():
+                try:
+                    os.kill(int(pid_file.read_text()), 9)
+                except ProcessLookupError:
+                    pass
+
     def test_timeout_records_nothing_and_kills_the_group(self):
         pid_file = self.root / "child.pid"
         script = ("import subprocess, sys, time\n"

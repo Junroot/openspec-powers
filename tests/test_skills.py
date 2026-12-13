@@ -175,6 +175,27 @@ class ChangeSkillTest(unittest.TestCase):
             self.assertNotIn(name, text)
         self.assertLessEqual(len(text), 4500)
 
+    def test_continue_rows_before_the_tasks_rows_need_no_tasks(self):
+        # "First row that matches": a row that can match a change with tasks.md would hide the rows below it.
+        text = self.read("SKILL.md")
+        rows = [l for l in text.split("## Continue a change")[1].split("## Choose the path")[0].splitlines()
+                if l.startswith("| ") and not l.startswith("| The change has")]
+        first_after = next(i for i, r in enumerate(rows) if "check-verification" in r)
+        self.assertGreaterEqual(first_after, 4)
+        for row in rows[:first_after]:
+            self.assertIn("no tasks.md", row.split("|")[1], row)
+
+    def test_verify_runs_a_missing_final_review_first(self):
+        text = self.read("verify.md")
+        self.assertIn("final-review-missing", text)
+        self.assertIn("`implement.md` step 8", text)
+
+    def test_implement_light_checks_reuse_before_writing_code(self):
+        text = self.read("implement-light.md")
+        search = text.find("already does")
+        self.assertGreater(search, 0)
+        self.assertLess(search, text.index("## 2."))
+
     def test_implement_batches_its_commands(self):
         text = self.read("implement.md")
         self.assertGreaterEqual(text.count("In one Bash call"), 4)

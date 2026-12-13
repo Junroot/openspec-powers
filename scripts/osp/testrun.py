@@ -1,9 +1,11 @@
 """Run a task's test command and record it in verification.md only when it fails or passes as expected."""
 
 import os
+import re
 import shlex
 import signal
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, NamedTuple, Optional, Tuple
@@ -25,24 +27,41 @@ class RunResult(NamedTuple):
 
 
 def run_command(argv: List[str], cwd: Path, timeout: int) -> RunResult:
-    """Run argv in its own process group; on timeout kill the whole group (build tools fork test JVMs)."""
-    proc = subprocess.Popen(argv, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
-    try:
-        out, _ = proc.communicate(timeout=timeout)
-        return RunResult(proc.returncode, out.decode("utf-8", errors="replace"), False)
-    except subprocess.TimeoutExpired:
+    """Run argv in its own process group; on timeout kill the whole group (build tools fork test JVMs).
+
+    Output goes to a file, not a pipe: a daemon the build starts in its own session can keep a pipe open
+    after the command exits, and waiting for it would hang the run."""
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(argv, cwd=str(cwd), stdout=out, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-        out, _ = proc.communicate()
-        return RunResult(None, out.decode("utf-8", errors="replace"), True)
+            proc.wait(timeout=timeout)
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+            timed_out = True
+        out.seek(0)
+        text = out.read().decode("utf-8", errors="replace")
+    return RunResult(None if timed_out else proc.returncode, text, timed_out)
+
+
+# Build-tool boilerplate printed after a failure (Maven, Gradle). The excerpt skips it to show the failure.
+_TRAILER = re.compile(
+    r"^\[ERROR\]\s*$|^\[ERROR\] (?:Failed to execute goal|Please refer to|-> \[Help|To see the full stack trace"
+    r"|Re-run Maven|For more information about the errors|\[Help \d+\] http|After correcting the problems"
+    r"|\s*mvn <args> -rf)"
+    r"|^FAILURE: Build failed|^\* (?:What went wrong|Try|Get more help):?\s*$|^> (?:Run with|Get more help)"
+    r"|^BUILD FAILED|^Execution failed for task")
 
 
 def _excerpt(output: str) -> List[str]:
     lines = [line.rstrip() for line in output.split("\n") if line.strip()]
-    return lines[-EXCERPT_LINES:]
+    kept = [line for line in lines if not _TRAILER.search(line)]
+    return (kept or lines)[-EXCERPT_LINES:]
 
 
 def record_test(change_dir: Path, task: str, expect: str, argv: List[str], timeout: int = DEFAULT_TIMEOUT,

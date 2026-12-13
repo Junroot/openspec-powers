@@ -23,6 +23,10 @@ extension function, a delegating method, an alias), until a round finds no new w
 caller's entry point for `Callers Evidence`. If the fix turns out to change several entry points,
 an external contract or stored state, say that the change moves to the full path, and stop.
 
+When the fix adds general-purpose work (formatting, parsing, dates and times, money, validation,
+string handling), search the main source by content, with the library calls the new code would use,
+for code that already does that job, and call it. Note what you searched and found for `Reuse Check`.
+
 ## 2. Each task, in tasks.md order
 
 1. Write or change the test the task names.
@@ -42,7 +46,7 @@ option and write it, with its reason, under `Decisions Made For You`; never in d
 In one Bash call:
 1. fill verification.md: `Scenarios` (each `#### Scenario:` in the change's specs, with the test
    that checks it), `Callers Evidence` (each caller with the test or check that shows its output is
-   as intended), `Reuse Check` (what general-purpose code you searched for and used, or `None`),
+   as intended), `Reuse Check` (what you searched for, found and used, or `None` when the fix adds no such work),
    `Decisions Made For You` and `Deferred` (the items, or `None`);
 2. run the whole suite: `$P test <change dir> full --expect pass -- <the project's full test command>`;
 3. run `$P check-verification <change dir>`.

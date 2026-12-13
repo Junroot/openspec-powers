@@ -4,6 +4,9 @@ Read this from `implement.md` step 10, or when every task is checked and `verifi
 Run everything from the project root; `<change dir>` is `openspec/changes/<name>`, and `$P` stands for
 `python3 "<plugin root>/scripts/osp_cli.py"`.
 
+On the full path, when the final review has not run yet (`check-verification` reports
+`final-review-missing`), do `implement.md` step 8 and step 9 first.
+
 In one Bash call:
 1. fill the tables in verification.md, naming tests that exist (`<test class or file>#<test>`):
    - `Scenarios`: one row per `#### Scenario:` in the change's specs, with the test that checks it.
