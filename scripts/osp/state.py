@@ -1,4 +1,4 @@
-"""Personal plugin state under <project root>/.openspec-powers/: current change, approvals, git exclude."""
+"""Personal plugin state under <project root>/.openspec-powers/: current change, reviews, approvals, git exclude."""
 
 import json
 import subprocess
@@ -9,6 +9,7 @@ from typing import NamedTuple, Optional, Tuple
 STATE_DIR = ".openspec-powers"
 STATE_FILE = "state.json"
 APPROVALS_DIR = "approvals"
+REVIEWS_DIR = "reviews"
 EXCLUDE_LINE = ".openspec-powers/"
 # Personal files that must never reach the shared repository: plugin state, and the per-user
 # Claude Code settings the setup skill may write (Superpowers opt-out).
@@ -37,6 +38,10 @@ def find_project_root(start: Path) -> Optional[Path]:
 
 def approval_path(root: Path, change: str) -> Path:
     return root / STATE_DIR / APPROVALS_DIR / ("%s.md" % change)
+
+
+def reviews_path(root: Path, change: str) -> Path:
+    return root / STATE_DIR / REVIEWS_DIR / change
 
 
 def locate_change(change_dir: Path) -> Optional[Tuple[Path, str]]:

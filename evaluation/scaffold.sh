@@ -41,7 +41,10 @@ git add -A
 git -c user.name=eval -c user.email=eval@example.invalid commit -q -m "Initial commit"
 
 if [ "$approve" = "1" ]; then
-  python3 "$repo/scripts/osp_cli.py" approve "openspec/changes/$change" --rounds 1 >/dev/null
+  # Approval needs a passing review of the current files, so the scaffold writes one.
+  review=$(python3 "$repo/scripts/osp_cli.py" review-start "openspec/changes/$change" --new)
+  printf 'Verdict: pass\n' >> "$review"
+  python3 "$repo/scripts/osp_cli.py" approve "openspec/changes/$change" >/dev/null
 fi
 if [ "$current_path" != "-" ]; then
   python3 "$repo/scripts/osp_cli.py" set-current "$change" --path "$current_path" --root . >/dev/null

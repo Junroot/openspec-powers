@@ -137,6 +137,22 @@ class GuardTest(unittest.TestCase):
         archived = self.root / "openspec" / "changes" / "archive" / "2026-01-01-add-cache" / "tasks.md"
         self.assertIsNone(decide(self.event(archived)))
 
+    def test_reviews_dir_is_writable_and_approvals_are_not(self):
+        write_current(self.root, "add-cache", "full")
+        review = self.root / STATE_DIR / "reviews" / "add-cache" / "round-1.md"
+        self.assertIsNone(decide(self.event(review)))
+        self.assertIsNone(decide(self.event(review, tool="Write")))
+        self.assertIsNone(decide(self.event(".openspec-powers/reviews/add-cache/round-1.md", tool="Write")))
+        for denied in (
+            self.root / STATE_DIR / "approvals" / "add-cache.md",
+            self.root / STATE_DIR / "state.json",
+            ".openspec-powers/reviews/../state.json",
+            ".openspec-powers/reviews/../approvals/add-cache.md",
+            self.root / STATE_DIR / "reviews",
+        ):
+            with self.subTest(path=str(denied)):
+                self.assert_deny(decide(self.event(denied, tool="Write")), "written only by the osp helper")
+
     def test_state_dir_protected_without_current_change(self):
         event = self.event(".openspec-powers/approvals/x.md", tool="Write")
         self.assert_deny(decide(event), "written only by the osp helper", "osp_cli.py")

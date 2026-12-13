@@ -34,7 +34,7 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _current(change_dir: Path) -> Dict[str, str]:
+def current_hashes(change_dir: Path) -> Dict[str, str]:
     return {rel: _digest(change_dir / rel) for rel in hashed_files(change_dir)}
 
 
@@ -51,7 +51,7 @@ def write_approval(change_dir: Path, approval_file: Path, review_rounds: int, no
         "## Hashes",
         "",
     ]
-    lines.extend("- %s sha256:%s" % (rel, digest) for rel, digest in sorted(_current(change_dir).items()))
+    lines.extend("- %s sha256:%s" % (rel, digest) for rel, digest in sorted(current_hashes(change_dir).items()))
     approval_file.parent.mkdir(parents=True, exist_ok=True)
     approval_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return approval_file
@@ -73,6 +73,6 @@ def approval_status(change_dir: Path, approval_file: Path) -> ApprovalStatus:
     recorded = _recorded(approval_file)
     if recorded is None:
         return ApprovalStatus("missing", [])
-    current = _current(change_dir)
+    current = current_hashes(change_dir)
     changed = sorted(p for p in set(recorded) | set(current) if recorded.get(p) != current.get(p))
     return ApprovalStatus("stale" if changed else "fresh", changed)

@@ -21,6 +21,16 @@ def call(*argv):
     return code, out.getvalue()
 
 
+def approve(change):
+    """Approve the way the eval scaffold does: through a passing review round."""
+    code, out = call("review-start", change, "--new")
+    if code != 0:
+        return code
+    with open(out.strip(), "a", encoding="utf-8") as f:
+        f.write("Verdict: pass\n")
+    return call("approve", change)[0]
+
+
 @contextmanager
 def chdir(path):
     old = os.getcwd()
@@ -60,7 +70,7 @@ class PersonalStateTest(unittest.TestCase):
         before = porcelain(project)
         change = write_plugin_change(project, "add-cache")
         self.assertEqual(call("set-current", "add-cache", "--path", "full", "--root", project)[0], 0)
-        self.assertEqual(call("approve", change, "--rounds", 1)[0], 0)
+        self.assertEqual(approve(change), 0)
         self.assertTrue(approval_path(project, "add-cache").is_file())
         new = porcelain(project) - before
         self.assertTrue(new)
@@ -90,7 +100,7 @@ class PersonalStateTest(unittest.TestCase):
         try:
             self.assertEqual(call("exclude-state", "--root", root), (0, "no-git\n"))
             self.assertEqual(call("set-current", "add-cache", "--path", "full", "--root", root)[0], 0)
-            self.assertEqual(call("approve", change, "--rounds", 1)[0], 0)
+            self.assertEqual(approve(change), 0)
         finally:
             if env_ceiling is None:
                 del os.environ["GIT_CEILING_DIRECTORIES"]
@@ -100,7 +110,7 @@ class PersonalStateTest(unittest.TestCase):
     def test_change_dir_forms_map_to_same_approval(self):
         root = self.tmp / "app"
         change = self.plain_change(root)
-        self.assertEqual(call("approve", change, "--rounds", 1)[0], 0)
+        self.assertEqual(approve(change), 0)
         with chdir(root):
             code, out = call("approval-status", "openspec/changes/add-cache/")
         self.assertEqual((code, out.split("\n")[0]), (0, "fresh"))
@@ -122,7 +132,7 @@ class PersonalStateTest(unittest.TestCase):
         exclude.mkdir(parents=True)
         self.assertEqual(ensure_git_exclude(root), "failed")
         self.assertEqual(call("set-current", "add-cache", "--path", "full", "--root", root)[0], 0)
-        self.assertEqual(call("approve", change, "--rounds", 1)[0], 0)
+        self.assertEqual(approve(change), 0)
         self.assertTrue(approval_path(root, "add-cache").is_file())
         self.assertEqual(call("exclude-state", "--root", root), (0, "failed\n"))
 
@@ -139,7 +149,8 @@ class PersonalStateTest(unittest.TestCase):
         loose.mkdir(parents=True)
         (self.tmp / "app" / "openspec").mkdir()
         shutil.copy(VALID_DESIGN, loose / "design.md")
-        self.assertEqual(call("approve", loose, "--rounds", 1)[0], 2)
+        self.assertEqual(call("approve", loose)[0], 2)
+        self.assertEqual(call("review-start", loose)[0], 2)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""`osp` command line: artifact checks, design approval, current-change state, doctor."""
+"""`osp` command line: artifact checks, design review rounds and approval, current-change state, doctor."""
 
 import argparse
 import json
@@ -12,7 +12,10 @@ from osp.approval import approval_status, write_approval
 from osp.design_check import check_design
 from osp.doctor import doctor
 from osp.report import Problem, emit
-from osp.state import approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, write_current
+from osp.review import ReviewLimit, latest_review, review_covers, start_review
+from osp.state import (
+    approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, reviews_path, write_current,
+)
 from osp.tasks_check import check_tasks
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -71,8 +74,30 @@ def cmd_approve(args) -> int:
     if problems:
         emit(problems)
         return 1
+    latest = latest_review(reviews_path(root, name))
+    if latest is None:
+        return _error("no design review found; run review-start and the review first", 1)
+    if latest.verdict != "pass":
+        return _error("the latest review (round %d) did not pass" % latest.round, 1)
+    if not review_covers(change, latest):
+        return _error("design.md or specs changed after review round %d; review again" % latest.round, 1)
     _exclude(root)
-    print(write_approval(change, approval_path(root, name), args.rounds, datetime.now(timezone.utc)))
+    print(write_approval(change, approval_path(root, name), latest.round, datetime.now(timezone.utc)))
+    return 0
+
+
+def cmd_review_start(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    _exclude(root)
+    try:
+        path = start_review(Path(args.change_dir), reviews_path(root, name), new=args.new)
+    except ReviewLimit as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(path)
     return 0
 
 
@@ -138,9 +163,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("change_dir")
     p.set_defaults(func=cmd_check_tasks)
 
-    p = sub.add_parser("approve", help="write design-approved.md after the design review passes")
+    p = sub.add_parser("review-start", help="create the next design review round file and print its path")
     p.add_argument("change_dir")
-    p.add_argument("--rounds", type=int, required=True)
+    p.add_argument("--new", action="store_true", help="start a new review loop: delete earlier round files")
+    p.set_defaults(func=cmd_review_start)
+
+    p = sub.add_parser("approve", help="record the design approval after a passing review of the current files")
+    p.add_argument("change_dir")
     p.set_defaults(func=cmd_approve)
 
     p = sub.add_parser("approval-status", help="print missing, fresh, or stale")

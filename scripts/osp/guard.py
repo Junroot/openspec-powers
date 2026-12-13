@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from osp.approval import approval_status
-from osp.state import STATE_DIR, approval_path, find_project_root, read_current
+from osp.state import REVIEWS_DIR, STATE_DIR, approval_path, find_project_root, read_current
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 
@@ -69,6 +69,9 @@ def _decide(event: dict) -> Optional[dict]:
         return None
     rel = target.relative_to(root)
     top = rel.parts[0] if rel.parts else ""
+    # The design reviewer writes its round file itself; the target is resolved, so `..` cannot escape.
+    if rel.parts[:2] == (STATE_DIR, REVIEWS_DIR) and len(rel.parts) > 2:
+        return None
     if top == STATE_DIR:
         return _deny_state_dir()
     current = read_current(root)
