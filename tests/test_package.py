@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -70,7 +71,17 @@ class PackageTest(unittest.TestCase):
     def test_package_without_git_says_so(self):
         record_start(self.root, "c", NOW)
         package = build_package(self.root, "c")
-        self.assertIn("no git", package.lower())
+        self.assertIn("git failed", package)
+        self.assertEqual(len(package.strip().split("\n")), 1)
+
+    def test_git_error_is_kept_and_shown(self):
+        # A git that fails inside a sandbox or a broken repository must say why, not just "no git".
+        (self.root / ".git").write_text("gitdir: %s\n" % (self.root / "nowhere"), encoding="utf-8")
+        start = json.loads(record_start(self.root, "c", NOW).read_text(encoding="utf-8"))
+        self.assertIsNone(start["base"])
+        self.assertIn("not a git repository", start["git_error"])
+        package = build_package(self.root, "c")
+        self.assertIn("git failed: fatal: not a git repository", package)
         self.assertEqual(len(package.strip().split("\n")), 1)
 
     def test_final_review_starts_once(self):

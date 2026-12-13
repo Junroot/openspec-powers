@@ -33,6 +33,7 @@ _BULLET = re.compile(r"^\s*[-*]\s+(.*\S)\s*$")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _VERDICT = re.compile(r"^[*_\s]*verdict\s*:?[*_\s]*:?\s*(pass|blocked)(?![a-z])(?:\s*\(\s*(\d+)\s+findings?\s*\))?", re.I)
 _EMPTY = {"", "-", "—", "–"}
+_OPEN = re.compile(r"\bopen\s*:", re.I)
 
 
 class TestRun(NamedTuple):
@@ -139,7 +140,7 @@ def count_items(text: str, section: str) -> int:
 
 def open_findings(text: str) -> int:
     rows = _rows(sections(strip_comments(text), 2), FINAL)
-    return sum(1 for r in rows if len(r) > 1 and r[1].strip().lower().startswith("open"))
+    return sum(1 for r in rows if len(r) > 1 and _OPEN.search(r[1]))
 
 
 def _scenarios(change_dir: Path) -> List[str]:

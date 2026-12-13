@@ -250,11 +250,13 @@ class VerificationTest(unittest.TestCase):
         self.assertIsNone(final_verdict(self.root / "absent.md"))
 
     def test_counts_for_the_record(self):
-        self.full(final_rows=[["Race", "Open: needs a design change"], ["Dup", "open: proposal"], ["Old", "fixed"]])
+        self.full(final_rows=[["Race", "Open: needs a design change"], ["Dup", "open: proposal"], ["Old", "fixed"],
+                              ["Order", "Partly fixed: `T#order`. Open: needs a design change"],
+                              ["Reopened", "fixed: reopen: none"]])
         text = self.v.read_text(encoding="utf-8")
         self.assertEqual(red_tasks(text), 1)
         self.assertEqual(count_items(text, "Deferred"), 0)
-        self.assertEqual(open_findings(text), 2)
+        self.assertEqual(open_findings(text), 3)
         text = text.replace("## Deferred\n\nNone", "## Deferred\n\n- Extract a shared helper (touches 3 callers)\n- Rename x")
         self.assertEqual(count_items(text, "Deferred"), 2)
 

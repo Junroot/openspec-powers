@@ -30,15 +30,20 @@ def start_path(root: Path, change: str) -> Path:
     return Path(root) / STATE_DIR / START_DIR / ("%s.json" % change)
 
 
-def _git(root: Path, args: List[str]) -> Optional[str]:
-    """stdout of a git command run in root, or None when git is missing or the command fails."""
+def _git_run(root: Path, args: List[str]) -> Tuple[Optional[str], str]:
+    """(stdout, "") of a git command run in root, or (None, why) when git is missing or the command fails."""
     try:
         done = subprocess.run(["git"] + args, cwd=str(root), capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e) or type(e).__name__
     if done.returncode != 0:
-        return None
-    return done.stdout.decode("utf-8", errors="replace")
+        err = done.stderr.decode("utf-8", errors="replace").strip().split("\n")
+        return None, err[0].strip() if err and err[0].strip() else "exit %d" % done.returncode
+    return done.stdout.decode("utf-8", errors="replace"), ""
+
+
+def _git(root: Path, args: List[str]) -> Optional[str]:
+    return _git_run(root, args)[0]
 
 
 def _untracked(root: Path) -> Optional[List[str]]:
@@ -51,12 +56,15 @@ def record_start(root: Path, change: str, now: datetime) -> Path:
     path = start_path(root, change)
     if path.is_file():
         return path
-    snapshot = _git(root, ["stash", "create"])
+    snapshot, error = _git_run(root, ["stash", "create"])
     base = snapshot.strip() if snapshot and snapshot.strip() else None
     if base is None:
-        head = _git(root, ["rev-parse", "HEAD"])
+        head, head_error = _git_run(root, ["rev-parse", "HEAD"])
         base = head.strip() if head and head.strip() else None
+        error = error or head_error
     data = {"base": base, "untracked": _untracked(root) or [], "started": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if base is None:
+        data["git_error"] = error or "no commit to start from"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
@@ -86,9 +94,14 @@ def build_package(root: Path, change: str) -> str:
         start = json.loads(start_path(root, change).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         start = None
-    has_git = _git(root, ["rev-parse", "--git-dir"]) is not None
-    if not has_git or not start or not start.get("base"):
-        why = "no git repository" if not has_git else "no recorded start point"
+    git_dir, git_error = _git_run(root, ["rev-parse", "--git-dir"])
+    if git_dir is None or not start or not start.get("base"):
+        if git_dir is None:
+            why = "git failed: %s" % git_error
+        elif start and start.get("git_error"):
+            why = "git failed at the start: %s" % start["git_error"]
+        else:
+            why = "no recorded start point"
         return "No package (%s): read the files tasks.md names.\n" % why
     diff = _git(root, ["diff", start["base"], "--", ".", ":(exclude)openspec", ":(exclude)%s" % STATE_DIR]) or ""
     lines += ["Base: %s" % start["base"], "Started: %s" % start.get("started", ""), "", "## Diff", "",
