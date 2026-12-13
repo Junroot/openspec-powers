@@ -201,6 +201,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("task-unchecked", out)
 
+    def test_cli_final_review_start_prints_two_paths(self):
+        self._tasks()
+        self._git()
+        call("set-current", "add-cache", "--path", "full", "--root", self.root)
+        call("verification-start", self.change)
+        code, out = call("final-review-start", self.change)
+        self.assertEqual(code, 0)
+        final, package = [Path(p) for p in out.strip().split("\n")]
+        self.assertTrue(final.as_posix().endswith(".openspec-powers/reviews/add-cache/final.md"))
+        self.assertTrue(package.as_posix().endswith(".openspec-powers/reviews/add-cache/final.package.md"))
+        with open(final, "a", encoding="utf-8") as f:
+            f.write("Verdict: pass\n")
+        code, out, err = call_err("final-review-start", self.change)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("the final review already ran; handle its findings", err)
+
     def test_osp_cli_script_runs(self):
         result = subprocess.run(
             ["python3", str(REPO_ROOT / "scripts" / "osp_cli.py"), "approval-status", str(self.change)],

@@ -9,11 +9,21 @@ import json
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
-from osp.state import STATE_DIR
+from osp.state import STATE_DIR, reviews_path
+from osp.verification import final_verdict
 
 START_DIR = "verification"
+FINAL_FILE = "final.md"
+PACKAGE_FILE = "final.package.md"
+MAX_NEW_FILE_BYTES = 100_000
+_EXCLUDED = ("openspec/", STATE_DIR + "/")
+_FENCE = "````"
+
+
+class FinalReviewDone(ValueError):
+    """The final review file already holds a verdict: the review runs once."""
 
 
 def start_path(root: Path, change: str) -> Path:
@@ -50,3 +60,57 @@ def record_start(root: Path, change: str, now: datetime) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def _new_file(root: Path, rel: str) -> List[str]:
+    path = root / rel
+    head = ["### %s" % rel, ""]
+    try:
+        size = path.stat().st_size
+        if size > MAX_NEW_FILE_BYTES:
+            return head + ["(%d bytes; listed by name only)" % size, ""]
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return head + ["(not UTF-8 text; listed by name only)", ""]
+    except OSError:
+        return head + ["(unreadable; listed by name only)", ""]
+    return head + [_FENCE, text.rstrip("\n"), _FENCE, ""]
+
+
+def build_package(root: Path, change: str) -> str:
+    """The changes outside openspec/ since `record_start`: a diff of tracked files from the start snapshot to the
+    working tree, and the full text of files that were not there (untracked) at the start."""
+    root = Path(root)
+    lines = ["# Change package: %s" % change, ""]
+    try:
+        start = json.loads(start_path(root, change).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        start = None
+    has_git = _git(root, ["rev-parse", "--git-dir"]) is not None
+    if not has_git or not start or not start.get("base"):
+        why = "no git repository" if not has_git else "no recorded start point"
+        return "No package (%s): read the files tasks.md names.\n" % why
+    diff = _git(root, ["diff", start["base"], "--", ".", ":(exclude)openspec", ":(exclude)%s" % STATE_DIR]) or ""
+    lines += ["Base: %s" % start["base"], "Started: %s" % start.get("started", ""), "", "## Diff", "",
+              _FENCE + "diff", diff.rstrip("\n"), _FENCE, "", "## New files", ""]
+    before = set(start.get("untracked") or [])
+    new = [rel for rel in (_untracked(root) or [])
+           if rel not in before and not rel.startswith(_EXCLUDED)]
+    for rel in new:
+        lines += _new_file(root, rel)
+    if not new:
+        lines += ["None", ""]
+    return "\n".join(lines)
+
+
+def start_final_review(root: Path, change: str, now: datetime) -> Tuple[Path, Path]:
+    """Write the final review file and the change package. Refuse once the review file holds a verdict."""
+    reviews = reviews_path(root, change)
+    final, package = reviews / FINAL_FILE, reviews / PACKAGE_FILE
+    if final.is_file() and final_verdict(final) is not None:
+        raise FinalReviewDone("the final review already ran; handle its findings")
+    reviews.mkdir(parents=True, exist_ok=True)
+    final.write_text("# Final review: %s\n\nStarted: %s\nPackage: %s\n\n## Findings\n"
+                     % (change, now.strftime("%Y-%m-%dT%H:%M:%SZ"), PACKAGE_FILE), encoding="utf-8")
+    package.write_text(build_package(root, change), encoding="utf-8")
+    return final, package

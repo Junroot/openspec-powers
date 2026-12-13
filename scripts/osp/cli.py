@@ -19,7 +19,7 @@ from osp.state import (
     write_current,
 )
 from osp.tasks_check import check_tasks
-from osp.package import record_start
+from osp.package import FinalReviewDone, record_start, start_final_review
 from osp.testrun import DEFAULT_TIMEOUT, record_test, run_command
 from osp.verification import VERIFICATION_FILE, check_verification, path_for, render_template
 
@@ -205,6 +205,22 @@ def _tail_runner(argv, cwd, timeout):
     return result
 
 
+def cmd_final_review_start(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    _exclude(root)
+    try:
+        final, package = start_final_review(root, name, datetime.now(timezone.utc))
+    except FinalReviewDone as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(final)
+    print(package)
+    return 0
+
+
 def cmd_check_verification(args) -> int:
     located = _locate(args.change_dir)
     if located is None:
@@ -274,6 +290,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--expect", choices=["fail", "pass"], required=True)
     p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds (default %d)" % DEFAULT_TIMEOUT)
     p.set_defaults(func=cmd_test)
+
+    p = sub.add_parser("final-review-start", help="write the final review file and the change package; print both paths")
+    p.add_argument("change_dir")
+    p.set_defaults(func=cmd_final_review_start)
 
     p = sub.add_parser("check-verification", help="check verification.md for missing runs and evidence")
     p.add_argument("change_dir")
