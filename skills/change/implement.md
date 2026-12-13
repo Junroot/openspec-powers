@@ -53,14 +53,17 @@ you would choose; existing code has other names. When code that does the job exi
 you do not use it, write why. Write what you searched, what you found and what you used under
 `## Reuse Check` in verification.md, or `None` when the tasks add no such work.
 
-## 5. Each task, in tasks.md order
+## 5. The tasks, in tasks.md order
 
-1. Write or change the test the task names.
-2. Run only that test: `$P test <change dir> <task> --expect fail -- <narrowest command>`. The helper
-   records the run when it fails. When it passes, nothing is recorded: the test does not pin the
-   missing behavior yet, so change the test.
-3. Implement.
-4. Run the same command, word for word, with `--expect pass`, and check the task's box in tasks.md.
+Take one or more consecutive tasks at a time:
+1. Write or change the tests those tasks name.
+2. In one Bash call, run each task's test alone:
+   `$P test <change dir> <task> --expect fail -- <narrowest command>`. The helper records a run when
+   it fails. When it passes, nothing is recorded: the test does not pin the missing behavior yet,
+   so change the test and run it again.
+3. Implement those tasks. A task's code comes after its recorded fail run.
+4. In one Bash call, run the same commands, word for word, with `--expect pass`, and check the
+   tasks' boxes in tasks.md.
 
 A task that adds no test (running existing tests to show other callers are unchanged) gets only an
 `--expect pass` run, and a line under `## No RED`: `- <task>: <why it has no failing run>`. Only the
@@ -89,8 +92,10 @@ is handled in step 8, not here.
    `<this skill's directory>/final-review.md` and follow it.", then the change directory path, the
    review file path and the package path, and nothing else: no summary of this conversation and no
    view of yours.
-3. Read the review file. Check each finding against the code first, then handle it once and write
-   a row for it under `## Final Review` in verification.md:
+3. While the reviewer runs, fill `Scenarios`, `Impact Map Evidence` and `Decisions` in
+   verification.md (step 10, item 1).
+4. When its result arrives, read the review file. Check each finding against the code first, then
+   handle it once and write a row for it under `## Final Review` in verification.md:
    - Right, and fixable without changing a decision: fix it. For a behavior bug, write the test
      that shows it, run it with `--expect fail`, fix, and run it with `--expect pass`. Handling:
      `fixed: <test>`.
@@ -103,7 +108,7 @@ is handled in step 8, not here.
      and write it under `Decisions Made For You`.
    - Fixing it would change existing code outside this change: write it under `Deferred` as in
      step 9.
-4. Do not start a second review. The tests prove each fix, and the full run in step 10 shows
+5. Do not start a second review. The tests prove each fix, and the full run in step 10 shows
    nothing else broke.
 
 ## 9. Refactor
@@ -116,7 +121,7 @@ answers can come, and make it only if they approve.
 ## 10. Verify and report
 
 In one Bash call:
-1. fill verification.md, naming tests that exist: `Scenarios` (each `#### Scenario:` in the
+1. fill what is left of verification.md, naming tests that exist: `Scenarios` (each `#### Scenario:` in the
    change's specs, with the test that checks it), `Impact Map Evidence` (each entry point in
    design.md's `## Impact Map`, with the test or code location that shows its action is done),
    `Decisions` (each decision id, with its tasks and tests), and `Decisions Made For You` and

@@ -177,7 +177,10 @@ class ChangeSkillTest(unittest.TestCase):
 
     def test_implement_batches_its_commands(self):
         text = self.read("implement.md")
-        self.assertGreaterEqual(text.count("In one Bash call"), 2)
+        self.assertGreaterEqual(text.count("In one Bash call"), 4)
+        self.assertIn("one or more consecutive tasks", text)
+        self.assertIn("While the reviewer runs", text)
+        self.assertIn("In one Bash call", self.read("final-review.md"))
         self.assertIn("cat <change dir>/verification.md", text)
         self.assertIn("implement-light.md", text)
 

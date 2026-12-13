@@ -13,11 +13,12 @@ package (`final.package.md`). Do not start subagents.
 
 ## What to read
 
-Read `proposal.md`, every file under `specs/`, `design.md`, `tasks.md` and `verification.md` in the
-change directory, then the change package: the diff and the new files since implementation
-started. Do not open other files in the review file's folder: the design review rounds are not your
-input. Read the project's source code as far as the checks below need. If the package says there is
-no package, read the files tasks.md names.
+In one Bash call, print `proposal.md`, every file under `specs/`, `design.md`, `tasks.md` and
+`verification.md` in the change directory, and the change package: the diff and the new files since
+implementation started. Do not open other files in the review file's folder: the design review
+rounds are not your input. Read the project's source code as far as the checks below need. If the
+package says there is no package, read the files tasks.md names. Run the searches of each check
+together in one Bash call rather than one at a time.
 
 ## What to check, in this order
 
