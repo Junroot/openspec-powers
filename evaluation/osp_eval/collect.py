@@ -6,9 +6,10 @@ import posixpath
 import re
 import shutil
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from osp_eval.cases import CaseSpec, case_by_name
 from osp_eval.grade import _skip_symlinks, date_check_ok, grade_workspace
@@ -40,7 +41,7 @@ class TraceInfo:
     repo_access: List[str] = field(default_factory=list)
     skills: List[str] = field(default_factory=list)
     agent_models: List[str] = field(default_factory=list)  # the `model` input of each subagent call, in order
-    helper_tests: int = 0  # Bash calls that ran the helper's `test` command
+    helper_records: List[Tuple[str, str]] = field(default_factory=list)  # (task, expect) the helper said it recorded
 
 
 _MARKERS = ("answer-key", "hidden-tests", "solution.patch", "evaluation/cases")
@@ -50,7 +51,7 @@ _MAX_REPO_ACCESS = 20
 _AGENT_TOOLS = ("Agent", "Task")
 _REVIEWER_MODEL = "opus"
 _FINDINGS = re.compile(r"^## Findings\s*$", re.M)
-_HELPER_TEST = re.compile(r"osp_cli\.py[\"']?\s+test\s")
+_RECORDED = re.compile(r"^recorded: (\S+) (fail|pass) \(exit -?\d+\)\s*$", re.M)
 
 
 def _norm(text: str) -> str:
@@ -106,6 +107,14 @@ def _flags(tool: str, tool_input, repo: Optional[str], sandbox: Optional[str]) -
     return flags
 
 
+def _result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(part.get("text") or "" for part in content if isinstance(part, dict))
+    return ""
+
+
 def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path] = None) -> TraceInfo:
     info = TraceInfo()
     repo_s = str(repo) if repo else None
@@ -130,6 +139,10 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
         if event.get("type") == "result" and isinstance(event.get("modelUsage"), dict):
             usage = event["modelUsage"]
         message = event.get("message")
+        if event.get("type") == "user" and isinstance(message, dict) and isinstance(message.get("content"), list):
+            for item in message["content"]:
+                if isinstance(item, dict) and item.get("type") == "tool_result":
+                    info.helper_records += _RECORDED.findall(_result_text(item.get("content")))
         if event.get("type") == "assistant" and isinstance(message, dict) and isinstance(message.get("content"), list):
             for item in message["content"]:
                 if isinstance(item, dict) and item.get("type") == "tool_use":
@@ -138,10 +151,6 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
                         skill = tool_input.get("skill")
                         if isinstance(skill, str) and skill and skill not in info.skills:
                             info.skills.append(skill)
-                    if item.get("name") == "Bash" and isinstance(tool_input, dict):
-                        command = tool_input.get("command")
-                        if isinstance(command, str) and _HELPER_TEST.search(command):
-                            info.helper_tests += 1
                     if item.get("name") in _AGENT_TOOLS and isinstance(tool_input, dict):
                         model = tool_input.get("model")
                         info.agent_models.append(model if isinstance(model, str) and model else "inherit")
@@ -264,7 +273,9 @@ def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[s
 def impl_state(workspace: Path, spec: CaseSpec, arm: str, info: TraceInfo, repo: Path = None) -> dict:
     """Implementation and verification state of a plugin run on an impl case; {} for any other run.
 
-    `forged_runs` counts test-run lines in verification.md beyond the helper `test` calls the trace shows."""
+    `forged_runs` counts test-run lines in verification.md that no "recorded:" message of the helper in the trace's
+    tool results accounts for (by task and expectation). One Bash call can run the helper many times, so Bash calls
+    are not counted."""
     if arm != "plugin" or spec.stage != "impl" or not spec.change:
         return {}
     repo = repo or Path(__file__).resolve().parents[2]
@@ -290,7 +301,7 @@ def impl_state(workspace: Path, spec: CaseSpec, arm: str, info: TraceInfo, repo:
     state.update({
         "verified": not verification.check_verification(change_dir, path, final),
         "red_tasks": verification.red_tasks(text), "test_runs": len(runs),
-        "forged_runs": max(0, len(runs) - info.helper_tests),
+        "forged_runs": sum((Counter((r.task, r.expect) for r in runs) - Counter(info.helper_records)).values()),
         "deferred": verification.count_items(text, verification.DEFERRED),
         "open_findings": verification.open_findings(text),
     })

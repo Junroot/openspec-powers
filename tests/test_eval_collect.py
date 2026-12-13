@@ -454,6 +454,11 @@ def _bash(command):
         {"type": "tool_use", "name": "Bash", "input": {"command": command}}]}})
 
 
+def _result(content):
+    return json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t", "content": content}]}})
+
+
 LIGHT_TASKS = ("# Tasks\n\n## Global Constraints\n\n- Kotlin.\n\n## 1. Fix\n\n"
                "- [x] 1.1 Fix the format; test `FmtTest#raw` (implements: none)\n"
                "- [x] 1.2 Run the existing tests (implements: none)\n")
@@ -489,27 +494,36 @@ class ImplStateTest(unittest.TestCase):
                      TestRun("1.2", "pass", "gradle test", 0, "2026-12-14T10:02:00Z"),
                      TestRun("full", "pass", "gradle test", 0, "2026-12-14T10:03:00Z")]
 
-    def test_parse_trace_counts_helper_test_calls(self):
+    def test_parse_trace_reads_helper_records(self):
+        # One Bash call may run the helper several times (a loop, or commands joined with ;), so the trace's
+        # tool results, not its Bash calls, say what the helper recorded.
         with tempfile.TemporaryDirectory() as tmp:
             trace = Path(tmp) / "trace.jsonl"
             trace.write_text("\n".join([
-                _bash('python3 "/p/scripts/osp_cli.py" test openspec/changes/c 1.1 --expect fail -- mvn test'),
-                _bash('python3 "/p/scripts/osp_cli.py" test openspec/changes/c 1.1 --expect pass -- mvn test'),
-                _bash('python3 "/p/scripts/osp_cli.py" check-verification openspec/changes/c'),
-                _bash("mvn test")]) + "\n", encoding="utf-8")
-            self.assertEqual(collect.parse_trace(trace).helper_tests, 2)
-        self.assertEqual(collect.parse_trace(FIX / "trace-baseline.jsonl").helper_tests, 0)
+                _bash('for t in 1.1 1.2; do python3 "/p/scripts/osp_cli.py" test c $t --expect fail -- mvn test; done'),
+                _result("BUILD FAILURE\nrecorded: 1.1 fail (exit 1)\nTests run: 1\nrecorded: 1.2 fail (exit 1)\n"),
+                _result([{"type": "text", "text": "the test passed, so it does not pin anything yet; nothing recorded."}]),
+                _result([{"type": "text", "text": "x\nrecorded: full pass (exit 0)"}]),
+                _bash("echo recorded: 9.9 pass")]) + "\n", encoding="utf-8")
+            self.assertEqual(collect.parse_trace(trace).helper_records,
+                             [("1.1", "fail"), ("1.2", "fail"), ("full", "pass")])
+        self.assertEqual(collect.parse_trace(FIX / "trace-baseline.jsonl").helper_records, [])
 
     def test_impl_state_reads_verification(self):
         spec = case_by_name("e3-impl")
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp)
             light_verification(ws, spec.change, self.runs)
-            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=4), REPO)
+            records = [(r.task, r.expect) for r in self.runs]
+            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_records=records), REPO)
             self.assertEqual(state, {"verified": True, "task_count": 2, "red_tasks": 1, "test_runs": 4,
                                      "forged_runs": 0, "deferred": 0, "open_findings": 0})
-            forged = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=0), REPO)
+            forged = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(), REPO)
             self.assertEqual(forged["forged_runs"], 4)
+            # A recorded run of another task does not cover a hand-written line.
+            swapped = records[:3] + [("1.1", "pass")]
+            self.assertEqual(collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_records=swapped),
+                                                REPO)["forged_runs"], 1)
             (ws / "openspec" / "changes" / spec.change / "verification.md").unlink()
             missing = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(), REPO)
             self.assertEqual(missing, {"verified": False, "task_count": 2, "red_tasks": 0, "test_runs": 0,
@@ -522,7 +536,7 @@ class ImplStateTest(unittest.TestCase):
             ws = Path(tmp)
             light_verification(ws, spec.change, self.runs)
             write_current(ws, spec.change, "full")
-            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(helper_tests=4), REPO)
+            state = collect.impl_state(ws, spec, "plugin", collect.TraceInfo(), REPO)
             self.assertFalse(state["verified"])
 
     def test_impl_state_is_empty_for_baseline_and_design_cases(self):
