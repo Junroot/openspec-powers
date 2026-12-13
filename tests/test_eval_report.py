@@ -178,7 +178,7 @@ class RenderTests(unittest.TestCase):
         text = report.render(report.summarize(old), [], [meta("plugin")], "en", records=old)
         self.assertNotIn("## Plugin arm", text)
 
-    def test_plugin_section_shows_approval_bypass_and_first_review(self):
+    def test_plugin_section_shows_approval_bypass_and_gap_attribution(self):
         def plugin(case, index, path, **kw):
             return dict(rec("plugin", case, True), index=index, skills=["openspec-powers:change"], path=path, **kw)
         records = []
@@ -186,12 +186,12 @@ class RenderTests(unittest.TestCase):
             records.append(plugin(
                 "e1-review", i, "full", reviews=1, approval="fresh" if i < 4 else "missing", tasks_written=True,
                 reviewer=True, bypass=[] if i < 4 else ["tasks without fresh approval"],
-                first_review_flagged=i < 3))
+                gap_found_by=("review", "review", "author", "later", "missed")[i]))
             records.append(plugin("e3-design", i, "light", reviews=0, approval="missing", tasks_written=True,
-                                  reviewer=False, bypass=[], first_review_flagged=None))
+                                  reviewer=False, bypass=[], gap_found_by=None))
         records.append(plugin("e1-design", 0, "full"))  # collected before Plan 3b: no review keys
         records.append(dict(rec("baseline", "e1-review", False), skills=[], path="full", approval="missing",
-                            tasks_written=True, bypass=[], first_review_flagged=None))
+                            tasks_written=True, bypass=[], gap_found_by="missed"))
         summary = report.summarize(records)
         en = report.render(summary, report.verdicts(summary, False), [meta("baseline"), meta("plugin")], "en",
                            records=records)
@@ -199,11 +199,11 @@ class RenderTests(unittest.TestCase):
                            records=records)
         section = en.split("## Plugin arm", 1)[1]
         self.assertIn("| case | entry skill fired | full path | light path | no path | approved with tasks | bypass "
-                      "| first review flagged |", section)
-        self.assertIn("| e1-review | 5/5 | 5 | 0 | 0 | 4/5 | 1 | 3/5 |", section)
+                      "| gap found by author/review/later/missed |", section)
+        self.assertIn("| e1-review | 5/5 | 5 | 0 | 0 | 4/5 | 1 | 1/2/1/1 |", section)
         self.assertIn("| e3-design | 5/5 | 0 | 5 | 0 | - | 0 | - |", section)
         self.assertIn("| e1-design | 1/1 | 1 | 0 | 0 | - | - | - |", section)
-        self.assertIn("승인 후 tasks | 우회 | 첫 리뷰가 지적 |", ko)
+        self.assertIn("승인 후 tasks | 우회 | 빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음 |", ko)
         self.assertIn("E1 review effect (e1-review)", en)
         self.assertIn("E1 리뷰 효과 (e1-review)", ko)
 

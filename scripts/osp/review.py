@@ -6,15 +6,17 @@ Round files live outside the change folder, in <project root>/.openspec-powers/r
 """
 
 import re
+import shutil
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from osp.approval import _HASH, current_hashes
+from osp.approval import _HASH, current_hashes, hashed_files
 from osp.md import read_text
 
 MAX_REVIEWS = 3
 
 _ROUND_FILE = re.compile(r"^round-(\d+)\.md$")
+_ROUND_COPY = re.compile(r"^round-\d+\.reviewed$")
 _VERDICT = re.compile(r"^Verdict:\s*(pass|blocked)\b")
 _FINDINGS = re.compile(r"^## Findings\s*$", re.M)
 
@@ -44,11 +46,17 @@ def _rounds(reviews: Path) -> List[Tuple[int, Path]]:
 def start_review(change_dir: Path, reviews: Path, new: bool = False) -> Path:
     """Create the next round file with its header and return its path.
 
-    `new` starts a new loop: every earlier round file is deleted first.
+    Next to it, `round-<N>.reviewed/` keeps a copy of the files this round reviews, so a later round
+    (or a reader of the loop) can see what each reviewer saw. `new` starts a new loop: every earlier
+    round file and copy is deleted first.
     """
     if new:
         for _, path in _rounds(reviews):
             path.unlink()
+        if reviews.is_dir():
+            for path in reviews.iterdir():
+                if _ROUND_COPY.match(path.name) and path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(str(path))
     existing = _rounds(reviews)
     number = (existing[-1][0] if existing else 0) + 1
     if number > MAX_REVIEWS:
@@ -60,6 +68,14 @@ def start_review(change_dir: Path, reviews: Path, new: bool = False) -> Path:
     lines.extend("- %s sha256:%s" % item for item in sorted(current_hashes(change_dir).items()))
     lines.extend(["", "## Findings", "", ""])
     reviews.mkdir(parents=True, exist_ok=True)
+    copy = reviews / ("round-%d.reviewed" % number)
+    if copy.is_symlink() or copy.is_file():
+        copy.unlink()
+    elif copy.is_dir():
+        shutil.rmtree(str(copy))
+    for rel in hashed_files(change_dir):
+        (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(change_dir / rel), str(copy / rel))
     path = reviews / ("round-%d.md" % number)
     path.write_text("\n".join(lines), encoding="utf-8")
     return path

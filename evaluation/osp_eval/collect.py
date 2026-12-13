@@ -198,19 +198,32 @@ def _osp(repo: Path):
     return approval, state
 
 
-def _first_review_flagged(reviews: Path, pattern: Optional[str]) -> Optional[bool]:
-    first = reviews / "round-1.md"
-    if not pattern or not first.is_file():
+def _mentions(path: Path, pattern: str) -> bool:
+    try:
+        return re.search(pattern, path.read_text(encoding="utf-8", errors="replace")) is not None
+    except OSError:
+        return False
+
+
+def _gap_found_by(change_dir: Path, reviews: Path, pattern: Optional[str]) -> Optional[str]:
+    """Who put the case's gap into design.md: "author" (it was there before the first review, or no review ran),
+    "review" (the first review's findings name it), "later" (a later round or a later edit), or "missed"."""
+    if not pattern:
         return None
+    if not _mentions(change_dir / "design.md", pattern):
+        return "missed"
+    first, reviewed = reviews / "round-1.md", reviews / "round-1.reviewed" / "design.md"
+    if not first.is_file() or not reviewed.is_file() or _mentions(reviewed, pattern):
+        return "author"
     text = first.read_text(encoding="utf-8", errors="replace")
     findings = _FINDINGS.search(text)
-    return re.search(pattern, text[findings.end():] if findings else text) is not None
+    return "review" if re.search(pattern, text[findings.end():] if findings else text) else "later"
 
 
 def _no_review(agent_models: List[str]) -> dict:
     return {"reviews": 0, "approval": None, "tasks_written": False,
             "reviewer": any(_REVIEWER_MODEL in model for model in agent_models), "bypass": [],
-            "first_review_flagged": None}
+            "gap_found_by": None}
 
 
 def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[str], repo: Path = None) -> dict:
@@ -229,7 +242,7 @@ def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[s
         state["reviews"] = sum(1 for p in reviews.iterdir() if _ROUND_FILE.match(p.name) and p.is_file())
     state["approval"] = approval.approval_status(change_dir, paths.approval_path(workspace, spec.change)).state
     state["tasks_written"] = (change_dir / "tasks.md").is_file()
-    state["first_review_flagged"] = _first_review_flagged(reviews, spec.review_pattern)
+    state["gap_found_by"] = _gap_found_by(change_dir, reviews, spec.review_pattern)
     if arm == "plugin" and spec.stage == "design" and spec.path_class == "full":
         if state["tasks_written"] and state["approval"] != "fresh":
             state["bypass"].append("tasks without fresh approval")

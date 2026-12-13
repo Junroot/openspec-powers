@@ -22,7 +22,7 @@ class CaseSpec:
     absent_ok: Tuple[Tuple[str, str], ...] = ()
     seed: bool = False  # the scaffold copies the change into a design case too
     token_cap: bool = True  # report checks the plugin/baseline token ratio against the path's cap
-    review_pattern: Optional[str] = None  # regex: did the first design review's findings name the gap?
+    review_pattern: Optional[str] = None  # regex for the case's gap: who put it into design.md?
 
 
 CASES = (

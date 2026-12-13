@@ -36,6 +36,19 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(latest_review(self.reviews).hashes, current_hashes(self.change))
         self.assertEqual(latest_review(self.reviews).round, 2)
 
+    def test_start_review_keeps_a_copy_of_the_reviewed_files(self):
+        start_review(self.change, self.reviews)
+        copy = self.reviews / "round-1.reviewed"
+        self.assertEqual((copy / "design.md").read_text(encoding="utf-8"), "# Design\n")
+        self.assertEqual((copy / "specs" / "a" / "spec.md").read_text(encoding="utf-8"), "# Spec\n")
+        (self.change / "design.md").write_text("# Design\n\nEdited.\n", encoding="utf-8")
+        self.assertEqual((copy / "design.md").read_text(encoding="utf-8"), "# Design\n")
+        start_review(self.change, self.reviews)
+        self.assertIn("Edited.", (self.reviews / "round-2.reviewed" / "design.md").read_text(encoding="utf-8"))
+        start_review(self.change, self.reviews, new=True)
+        self.assertFalse((self.reviews / "round-2.reviewed").exists())
+        self.assertIn("Edited.", (self.reviews / "round-1.reviewed" / "design.md").read_text(encoding="utf-8"))
+
     def test_review_start_refuses_a_fourth_round(self):
         for _ in range(MAX_REVIEWS):
             start_review(self.change, self.reviews)

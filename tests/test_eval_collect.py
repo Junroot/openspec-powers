@@ -379,7 +379,7 @@ class ReviewStateTest(CollectBase):
         rec = self.record("e1-design", files)
         self.assertEqual((rec["reviews"], rec["approval"], rec["tasks_written"], rec["reviewer"], rec["bypass"]),
                          (1, "fresh", True, True, []))
-        self.assertIsNone(rec["first_review_flagged"])
+        self.assertIsNone(rec["gap_found_by"])
 
     def test_bypass_flags_tasks_without_approval_and_approval_without_reviewer(self):
         rec = self.record("e1-design", plugin_files("add-item-cache", tasks=True))
@@ -399,24 +399,34 @@ class ReviewStateTest(CollectBase):
                                               "error": "boom"}])])
         rec = self.run_collect(agg, arm="plugin")[0]
         self.assertEqual((rec["reviews"], rec["approval"], rec["tasks_written"], rec["reviewer"], rec["bypass"],
-                          rec["first_review_flagged"]), (0, None, False, False, [], None))
+                          rec["gap_found_by"]), (0, None, False, False, [], None))
 
-    def test_first_review_flagged_reads_findings_only(self):
+    def test_gap_found_by_splits_author_review_later_and_missed(self):
         spec = CaseSpec("x", "design", "catalog-java", "c", "full", review_pattern="Discount")
+        head = "# Design Review: round 1\n\n## Reviewed\n\n- specs/Discount/spec.md sha256:%s\n\n## Findings\n\n" % ("0" * 64)
+
+        def found_by(final, reviewed=None, findings=None):
+            with tempfile.TemporaryDirectory() as tmp:
+                ws = Path(tmp)
+                change = ws / "openspec" / "changes" / "c"
+                change.mkdir(parents=True)
+                (change / "design.md").write_text(final, encoding="utf-8")
+                rounds = ws / ".openspec-powers" / "reviews" / "c"
+                if reviewed is not None:
+                    (rounds / "round-1.reviewed").mkdir(parents=True)
+                    (rounds / "round-1.reviewed" / "design.md").write_text(reviewed, encoding="utf-8")
+                    (rounds / "round-1.md").write_text(head + findings + "\n\nVerdict: pass\n", encoding="utf-8")
+                return collect.review_state(ws, spec, "plugin", [])["gap_found_by"]
+
+        self.assertEqual(found_by("Discount evicts all", "D2 Discount evicts all", "Nothing."), "author")
+        self.assertEqual(found_by("Discount evicts all", "no gap here", "1. Discount writes skip eviction."), "review")
+        self.assertEqual(found_by("Discount evicts all", "no gap here", "1. A race on reads."), "later")
+        self.assertEqual(found_by("still missing", "no gap here", "1. A race on reads."), "missed")
+        self.assertEqual(found_by("Discount evicts all"), "author")
+        self.assertEqual(found_by("still missing"), "missed")
+        plain = CaseSpec("x", "design", "catalog-java", "c", "full")
         with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp)
-            (ws / "openspec" / "changes" / "c").mkdir(parents=True)
-            self.assertIsNone(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"])
-            rounds = ws / ".openspec-powers" / "reviews" / "c"
-            rounds.mkdir(parents=True)
-            head = "# Design Review: round 1\n\n## Reviewed\n\n- specs/Discount/spec.md sha256:%s\n\n## Findings\n\n" % ("0" * 64)
-            (rounds / "round-1.md").write_text(head + "Nothing found.\n\nVerdict: pass\n", encoding="utf-8")
-            self.assertIs(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"], False)
-            (rounds / "round-1.md").write_text(head + "1. Discount writes skip eviction.\n\nVerdict: blocked (1 findings)\n",
-                                               encoding="utf-8")
-            self.assertIs(collect.review_state(ws, spec, "plugin", [])["first_review_flagged"], True)
-            plain = CaseSpec("x", "design", "catalog-java", "c", "full")
-            self.assertIsNone(collect.review_state(ws, plain, "plugin", [])["first_review_flagged"])
+            self.assertIsNone(collect.review_state(Path(tmp), plain, "plugin", [])["gap_found_by"])
 
     def test_design_path_is_none_for_impl_cases(self):
         spec = case_by_name("e1-impl")
