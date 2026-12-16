@@ -82,6 +82,15 @@ class VerdictTests(unittest.TestCase):
         self.assertNotIn("token-cap:e1-review", verdicts)
         self.assertEqual(verdicts["token-cap:e1-design"].status, "fail")
 
+    def test_e5_effect_verdict(self):
+        self.assertEqual(self.status(5, 1, "e5-design", "e5-effect"), "pass")
+        self.assertEqual(self.status(3, 1, "e5-design", "e5-effect"), "fail")
+        self.assertEqual(self.status(5, 5, "e5-design", "e5-effect"), "fail")
+        self.assertEqual(self.status(None, 1, "e5-design", "e5-effect"), "n/a")
+        _, v = build(runs("plugin", "e5-design", 5, 5) + runs("baseline", "e5-design", 1, 5))
+        self.assertIsNone(report._token_cap("e5-design"))
+        self.assertNotIn("token-cap:e5-design", v)
+
     def test_e3_effect_verdict(self):
         self.assertEqual(self.status(4, 2, "e3-design", "e3-effect"), "pass")
         self.assertEqual(self.status(4, 4, "e3-design", "e3-effect"), "fail")
@@ -212,13 +221,37 @@ class RenderTests(unittest.TestCase):
                            records=records)
         section = en.split("## Plugin arm", 1)[1]
         self.assertIn("| case | entry skill fired | full path | light path | no path | approved with tasks | bypass "
-                      "| gap found by author/review/later/missed |", section)
-        self.assertIn("| e1-review | 5/5 | 5 | 0 | 0 | 4/5 | 1 | 1/2/1/1 |", section)
-        self.assertIn("| e3-design | 5/5 | 0 | 5 | 0 | - | 0 | - |", section)
-        self.assertIn("| e1-design | 1/1 | 1 | 0 | 0 | - | - | - |", section)
-        self.assertIn("승인 후 tasks | 우회 | 빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음 |", ko)
+                      "| gap found by prior-art/author/review/later/missed | research | research chars mean "
+                      "| research chars max | notes read |", section)
+        self.assertIn("| e1-review | 5/5 | 5 | 0 | 0 | 4/5 | 1 | 0/1/2/1/1 | - | - | - | - |", section)
+        self.assertIn("| e3-design | 5/5 | 0 | 5 | 0 | - | 0 | - | - | - | - | - |", section)
+        self.assertIn("| e1-design | 1/1 | 1 | 0 | 0 | - | - | - | - | - | - | - |", section)
+        self.assertIn("승인 후 tasks | 우회 | 빈 곳을 찾은 쪽 사전 조사/작성자/리뷰/이후/못 찾음 | 조사 | "
+                      "조사 글자 수 평균 | 조사 글자 수 최대 | 노트 읽기 |", ko)
         self.assertIn("E1 review effect (e1-review)", en)
         self.assertIn("E1 리뷰 효과 (e1-review)", ko)
+
+    def test_plugin_section_has_research_columns(self):
+        def plugin(index, **kw):
+            return dict(rec("plugin", "e5-design", True), index=index, skills=["openspec-powers:change"],
+                        path="full", **kw)
+        records = [plugin(0, research_calls=1, research_chars=1200, notes_read=0, gap_found_by="prior-art"),
+                   plugin(1, research_calls=1, research_chars=1800, notes_read=1, gap_found_by="missed"),
+                   plugin(2, research_calls=0, research_chars=None, notes_read=0, gap_found_by="missed"),
+                   plugin(3)]  # collected before these keys existed
+        summary = report.summarize(records)
+        for lang, title in (("en", "## Plugin arm"), ("ko", "## 플러그인 갈래")):
+            text = report.render(summary, report.verdicts(summary, False), [meta("plugin")], lang, records=records)
+            row = [l for l in text.split(title, 1)[1].splitlines() if l.startswith("| e5-design")][0]
+            self.assertTrue(row.endswith("| 2/3 | 1500 | 1800 | 1 |"), row)
+        old = [plugin(0)]
+        text = report.render(report.summarize(old), [], [meta("plugin")], "en", records=old)
+        row = [l for l in text.splitlines() if l.startswith("| e5-design | 1/1")][0]
+        self.assertTrue(row.endswith("| - | - | - | - |"), row)
+        self.assertIn("E5 effect (e5-design)", report.render(summary, report.verdicts(summary, False),
+                                                           [meta("plugin")], "en"))
+        self.assertIn("E5 효과 (e5-design)", report.render(summary, report.verdicts(summary, False),
+                                                          [meta("plugin")], "ko"))
 
     def test_impl_section_lists_verification_fields(self):
         def plugin(case, index, **kw):

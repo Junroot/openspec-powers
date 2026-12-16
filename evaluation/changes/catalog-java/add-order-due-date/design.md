@@ -38,6 +38,10 @@ How found: `grep -rn "orderRepository\|OrderRepository" src/main` and listed the
 |---|---|
 | `OrderController#toResponse` | the single order-to-response mapping; the due date is added there |
 
+## Prior Art
+
+None found: this change was seeded for evaluation without a prior-art search.
+
 ## Risks / Trade-offs
 
 - [Downstream CSV readers rely on column positions] → the new column is appended last.

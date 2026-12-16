@@ -9,7 +9,7 @@ from pathlib import Path
 
 from osp.cli import main
 from osp.state import approval_path, ensure_git_exclude
-from tests.helpers import OPENSPEC, make_openspec_project, write_plugin_change
+from tests.helpers import OPENSPEC, make_openspec_project, write_plugin_change, write_research_note
 
 VALID_DESIGN = Path(__file__).parent / "fixtures" / "design" / "valid.md"
 
@@ -23,6 +23,7 @@ def call(*argv):
 
 def approve(change):
     """Approve the way the eval scaffold does: through a passing review round."""
+    write_research_note(change)
     code, out = call("review-start", change, "--new")
     if code != 0:
         return code

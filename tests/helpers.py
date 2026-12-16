@@ -85,3 +85,16 @@ def write_plugin_change(project: Path, name: str) -> Path:
     shutil.copy(REPO_ROOT / "tests" / "fixtures" / "design" / "valid.md", change / "design.md")
     (change / "tasks.md").write_text(TASKS, encoding="utf-8")
     return change
+
+
+def write_research_note(change_dir: Path) -> Path:
+    """Write the note with a trivial summary, as the research step leaves it, so `approve` accepts the change."""
+    from osp.cli import main
+    import contextlib, io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        main(["research-start", str(change_dir)])
+    note = Path(out.getvalue().splitlines()[0])
+    with open(note, "a", encoding="utf-8") as f:
+        f.write("## Summary\n\nNone found: test.\n")
+    return note

@@ -38,6 +38,17 @@ How found: <!-- searches and call traces a reviewer can repeat -->
 |---|---|
 | <!-- e.g. DateRanges.overlaps() --> | <!-- e.g. booking overlap check --> |
 
+## Prior Art
+
+<!-- Rows come from step 3's research table: one row per pitfall found.
+     Handled by: decision ids (D<n>), review focus ids (RF<n>), and Risk, comma separated,
+     or a whole cell "N/A: <reason>". Risk needs an entry under Risks / Trade-offs.
+     If the research found nothing, replace the table with a line: "None found: <what was searched>". -->
+
+| Source | Practice | Pitfall | Handled by |
+|---|---|---|---|
+| <!-- URL, or unverified --> | <!-- what practitioners do --> | <!-- how it goes wrong --> | <!-- e.g. D1, RF1 --> |
+
 ## Risks / Trade-offs
 
 <!-- [Risk] → Mitigation -->

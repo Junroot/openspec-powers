@@ -37,8 +37,8 @@ row of this table that matches:
 |---|---|
 | no tasks.md and no design.md | Choose the path below, keeping the proposal and specs that exist |
 | no tasks.md, and a design.md without `## Impact Map` | Choose the path. Full: `full-path.md` step 3, keeping what the design says |
-| no tasks.md, `## Impact Map`, approval `missing` or `stale` | `full-path.md` step 4, then steps 5 and 6 |
-| no tasks.md, approval `fresh` | `full-path.md` step 7 |
+| no tasks.md, `## Impact Map`, approval `missing` or `stale` | `full-path.md` step 5, then steps 6 and 7 |
+| no tasks.md, approval `fresh` | `full-path.md` step 8 |
 | `check-verification` passes | Report the change's state and stop: archiving is OpenSpec's step |
 | every task checked and a `verification.md` | `verify.md` |
 | tasks.md, a request to implement, and `current` prints `<name> light` | `implement-light.md` |

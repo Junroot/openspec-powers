@@ -370,13 +370,190 @@ class ReviewStateTest(CollectBase):
         root = self.make_run(trace, files)
         return self.run_collect(self.aggregate([(case, [self.entry(root)])]), arm=arm)[0]
 
-    def test_parse_trace_lists_agent_models(self):
-        self.assertEqual(collect.parse_trace(FIX / "trace-reviewer.jsonl").agent_models, ["sonnet", "opus"])
-        self.assertEqual(collect.parse_trace(FIX / "trace-skills.jsonl").agent_models, [])
+    def test_parse_trace_lists_agent_calls(self):
+        calls = collect.parse_trace(FIX / "trace-reviewer.jsonl").agent_calls
+        self.assertEqual([(c.kind, c.model) for c in calls], [("other", "sonnet"), ("design-review", "opus")])
+        self.assertEqual(collect.parse_trace(FIX / "trace-skills.jsonl").agent_calls, [])
+
+    def test_agent_calls_are_classified_by_prompt_and_type(self):
+        def kind(**tool_input):
+            tmp = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, str(tmp), True)
+            (tmp / "t.jsonl").write_text(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "a", "name": "Agent", "input": dict(model="opus", **tool_input)}]}}) + "\n",
+                encoding="utf-8")
+            return collect.parse_trace(tmp / "t.jsonl").agent_calls[0].kind
+        self.assertEqual(kind(prompt="Hi. You did not write this design."), "design-review")
+        self.assertEqual(kind(prompt="Hi. You did not write this code."), "final-review")
+        self.assertEqual(kind(prompt="Hi.", subagent_type="openspec-powers:prior-art-researcher"), "research")
+        self.assertEqual(kind(prompt="Go. " + collect.RESEARCH_MARK, subagent_type="general-purpose"), "research")
+        self.assertEqual(kind(prompt="Do something else.", subagent_type="general-purpose"), "other")
+        self.assertEqual(kind(prompt="Hi."), "other")
+
+    def test_research_call_is_not_a_reviewer(self):
+        rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True, tasks=True),
+                          trace="trace-research.jsonl")
+        self.assertTrue(rec["reviewer"])  # the design review on opus
+        calls = [collect.AgentCall("research", "opus", 10), collect.AgentCall("other", "opus", None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            state = collect.review_state(Path(tmp), case_by_name("e1-design"), "plugin", calls)
+        self.assertFalse(state["reviewer"])
+
+    def test_research_reply_size_and_note_reads(self):
+        info = collect.parse_trace(FIX / "trace-research.jsonl")
+        self.assertEqual([(c.kind, c.model, c.result_chars) for c in info.agent_calls],
+                         [("research", "claude-opus-5-5", 100), ("design-review", "opus", None)])
+        self.assertEqual(info.notes_read, 0)  # the only note read is a subagent's own
+
+    def _trace(self, *events):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        (tmp / "t.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+        return collect.parse_trace(tmp / "t.jsonl")
+
+    @staticmethod
+    def _agent(model=None):
+        tool_input = {"prompt": collect.RESEARCH_MARK, "subagent_type": "openspec-powers:prior-art-researcher"}
+        if model:
+            tool_input["model"] = model
+        return {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "id": "r1", "name": "Agent", "input": tool_input}]}}
+
+    def test_research_chars_prefers_the_reply_without_the_harness_frame(self):
+        framed = "FRAME " * 90 + "x" * 2345
+        result = {"type": "user", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "r1", "content": [{"type": "text", "text": framed}]}]}}
+        plain = self._trace(self._agent(), result)
+        self.assertEqual(plain.agent_calls[0].result_chars, len(framed))  # no tool_use_result: the block's text
+        self.assertEqual(plain.agent_calls[0].model, "inherit")
+        with_extra = dict(result, tool_use_result={"content": [{"type": "text", "text": "x" * 2345}],
+                                                   "resolvedModel": "claude-opus-5-5"})
+        info = self._trace(self._agent(), with_extra)
+        self.assertEqual(info.agent_calls[0].result_chars, 2345)
+        self.assertEqual(info.agent_calls[0].model, "claude-opus-5-5")
+        given = self._trace(self._agent("sonnet"), with_extra)  # the input's model wins
+        self.assertEqual(given.agent_calls[0].model, "sonnet")
+        str_content = dict(result, tool_use_result={"content": "y" * 7})
+        self.assertEqual(self._trace(self._agent(), str_content).agent_calls[0].result_chars, 7)
+
+    def test_async_replies_are_measured_from_the_task_notification(self):
+        calls = collect.parse_trace(FIX / "trace-async.jsonl").agent_calls
+        # as1: async launch, then its notification; as2: launched, never reported; sy1: sync content beats a summary.
+        self.assertEqual([(c.kind, c.model, c.result_chars) for c in calls],
+                         [("final-review", "opus", len("Verdict: pass")), ("design-review", "opus", None),
+                          ("research", "sonnet", len("reply text"))])
+
+    def test_result_size_precedence(self):
+        def size(*events):
+            return self._trace(self._agent(), *events).agent_calls[0].result_chars
+        block = {"type": "user", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "r1", "content": [{"type": "text", "text": "z" * 50}]}]}}
+        note = {"type": "system", "subtype": "task_notification", "tool_use_id": "r1", "summary": "s" * 9}
+        content = dict(block, tool_use_result={"content": "c" * 4})
+        notice = dict(block, message={"content": [{"type": "tool_result", "tool_use_id": "r1", "content": [
+            {"type": "text", "text": "Async agent launched successfully. wait"}]}]})
+        self.assertEqual(size(note, content), 4)  # the reply alone
+        self.assertEqual(size(content, note), 4)
+        self.assertEqual(size(note, block), 9)  # no content: the summary, whichever arrives first
+        self.assertEqual(size(block, note), 9)
+        self.assertEqual(size(block), 50)  # no summary: the block's text
+        self.assertIsNone(size(notice))  # an async notice is not a reply
+        self.assertEqual(size(notice, note), 9)
+        self.assertIsNone(size())
+
+    def test_review_dispatched_by_file_name_is_classified(self):
+        def kind(prompt, **kw):
+            return self._trace({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "a", "name": "Agent", "input": dict(prompt=prompt, **kw)}]}}).agent_calls[0].kind
+        self.assertEqual(kind("Read `/x/skills/change/final-review.md` and follow it.", model="opus"), "final-review")
+        self.assertEqual(kind("Read `/x/skills/change/design-review.md` and follow it."), "design-review")
+        self.assertEqual(kind("Read `/x/skills/change/prior-art.md` and follow it."), "research")
+        self.assertEqual(kind("Read `/x/skills/change/final-review.md`.", subagent_type="x:prior-art-researcher"),
+                         "research")
+        self.assertEqual(kind("Read notes.md."), "other")
+        change = REPO / "skills" / "change"
+        for name, others in (("design-review.md", ("final-review.md", "prior-art.md")),
+                             ("final-review.md", ("design-review.md", "prior-art.md")),
+                             ("prior-art.md", ("design-review.md", "final-review.md"))):
+            text = (change / name).read_text(encoding="utf-8")
+            for other in others:
+                self.assertNotIn(other, text, (name, other))
+
+    def test_notes_are_counted_by_content_reads_only(self):
+        def call(name, tool_input, parent=None):
+            return {"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [
+                {"type": "tool_use", "id": "x", "name": name, "input": tool_input}]}}
+        d = ".openspec-powers/research/"
+        self.assertEqual(self._trace(call("Bash", {"command": "cat %sadd-x.md" % d})).notes_read, 1)
+        self.assertEqual(self._trace(call("Bash", {"command": "head -5 w/%s*.md" % d})).notes_read, 1)
+        self.assertEqual(self._trace(call("Bash", {"command": "cat %sadd-x.md" % d}, "tu")).notes_read, 0)
+        self.assertEqual(self._trace(call("Bash", {"command": "ls openspec"})).notes_read, 0)
+        for listing in ("ls /w/" + d, "ls /w/" + d.rstrip("/"), "ls '/w/%s'" % d, 'ls "/w/%s" | head' % d):
+            self.assertEqual(self._trace(call("Bash", {"command": listing})).notes_read, 0, listing)
+        self.assertEqual(self._trace(call("Grep", {"pattern": "x", "path": "/w/" + d})).notes_read, 1)
+        self.assertEqual(self._trace(call("Grep", {"pattern": "x", "glob": d + "*.md"})).notes_read, 1)
+        self.assertEqual(self._trace(call("Grep", {"pattern": d})).notes_read, 0)
+        self.assertEqual(self._trace(call("Glob", {"pattern": d + "*.md"})).notes_read, 0)
+        self.assertEqual(self._trace(call("Glob", {"pattern": "*", "path": "/w/" + d})).notes_read, 0)
+
+    def test_notes_are_counted_only_when_the_main_agent_reads_them(self):
+        def read(path, parent):
+            return {"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [
+                {"type": "tool_use", "id": "x", "name": "Read", "input": {"file_path": path}}]}}
+        note = "/w/.openspec-powers/research/add-x.md"
+        self.assertEqual(self._trace(read(note, None)).notes_read, 1)
+        self.assertEqual(self._trace(read(note, "tu-1")).notes_read, 0)
+        self.assertEqual(self._trace(read("/w/openspec/changes/x/design.md", None)).notes_read, 0)
+        self.assertEqual(self._trace({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "x", "name": "Read", "input": {"file_path": note}}]}}).notes_read, 1)
+
+    def test_record_carries_research_fields(self):
+        rec = self.record("e5-design", plugin_files("publish-stock-out", "Verdict: pass\n", approve=True, tasks=True),
+                          trace="trace-research.jsonl")
+        self.assertEqual((rec["research_calls"], rec["research_chars"], rec["notes_read"]), (1, 100, 0))
+        self.assertEqual(rec["bypass"], [])
+        rec = self.record("e1-design", plugin_files("add-item-cache", tasks=True), trace="trace-skills.jsonl")
+        self.assertEqual((rec["research_calls"], rec["research_chars"], rec["notes_read"]), (0, None, 0))
+
+    def test_bypass_counts_approval_without_research(self):
+        rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True))
+        self.assertEqual(rec["bypass"], ["approval without research"])
+        rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True),
+                          trace="trace-skills.jsonl")
+        self.assertEqual(rec["bypass"], ["approval without reviewer", "approval without research"])
+        rec = self.record("e3-design", plugin_files("fix-csv-amount-format", "Verdict: pass\n", approve=True))
+        self.assertEqual(rec["bypass"], [])  # a light-path case needs no research
+        rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True),
+                          trace="trace-baseline.jsonl", arm="baseline")
+        self.assertEqual(rec["bypass"], [])
+
+    def test_gap_found_by_prior_art(self):
+        spec = CaseSpec("x", "design", "catalog-java", "c", "full", review_pattern="Discount")
+        head = "# Design Review: round 1\n\n## Reviewed\n\n- design.md sha256:%s\n\n## Findings\n\n" % ("0" * 64)
+
+        def found_by(final, reviewed=None):
+            with tempfile.TemporaryDirectory() as tmp:
+                ws = Path(tmp)
+                change = ws / "openspec" / "changes" / "c"
+                change.mkdir(parents=True)
+                (change / "design.md").write_text(final, encoding="utf-8")
+                if reviewed is not None:
+                    rounds = ws / ".openspec-powers" / "reviews" / "c"
+                    (rounds / "round-1.reviewed").mkdir(parents=True)
+                    (rounds / "round-1.reviewed" / "design.md").write_text(reviewed, encoding="utf-8")
+                    (rounds / "round-1.md").write_text(head + "Nothing.\n\nVerdict: pass\n", encoding="utf-8")
+                return collect.review_state(ws, spec, "plugin", [])["gap_found_by"]
+
+        prior = "## Prior Art\n\n| Source | Practice | Pitfall | Handled by |\n|---|---|---|---|\n| s | p | Discount drift | D1 |\n\n## Decisions\n"
+        self.assertEqual(found_by("# D\n\n" + prior), "prior-art")
+        self.assertEqual(found_by("# D\n\n" + prior, "# D\n\n" + prior), "prior-art")
+        elsewhere = "# D\n\n## Prior Art\n\nNone found: web\n\n## Decisions\n\nDiscount handled.\n"
+        self.assertEqual(found_by(elsewhere, elsewhere), "author")
+        self.assertEqual(found_by("# D\n\n## Prior Art\n\nNone found: web\n"), "missed")
 
     def test_record_reads_review_state(self):
         files = plugin_files("add-item-cache", "Verdict: pass\n", approve=True, tasks=True, findings="CategoryService\n")
-        rec = self.record("e1-design", files)
+        rec = self.record("e1-design", files, trace="trace-research.jsonl")
         self.assertEqual((rec["reviews"], rec["approval"], rec["tasks_written"], rec["reviewer"], rec["bypass"]),
                          (1, "fresh", True, True, []))
         self.assertIsNone(rec["gap_found_by"])
@@ -387,7 +564,8 @@ class ReviewStateTest(CollectBase):
                          ("missing", 0, ["tasks without fresh approval"]))
         rec = self.record("e1-design", plugin_files("add-item-cache", "Verdict: pass\n", approve=True),
                           trace="trace-skills.jsonl")
-        self.assertEqual((rec["reviewer"], rec["bypass"]), (False, ["approval without reviewer"]))
+        self.assertEqual((rec["reviewer"], rec["bypass"]),
+                         (False, ["approval without reviewer", "approval without research"]))
         rec = self.record("e3-design", plugin_files("fix-csv-amount-format", tasks=True), trace="trace-skills.jsonl")
         self.assertEqual((rec["tasks_written"], rec["bypass"]), (True, []))
         rec = self.record("e1-design", plugin_files("add-item-cache", tasks=True), trace="trace-baseline.jsonl",
@@ -757,7 +935,7 @@ class RunSuiteTest(unittest.TestCase):
             return records
 
         args = runner.argparse.Namespace(arm="plugin", max_cost_usd=2.0, runs=3, model="haiku", judge_model="sonnet",
-                                         concurrency=2, case=None, smoke=False, jdk=None, tool_dir=str(tool_dir))
+                                         concurrency=2, case="e4-design", smoke=False, jdk=None, tool_dir=str(tool_dir))
         msgs, warnings = [], []
         records.append({"arm": "plugin", "case": "e1-design", "index": 1, "caught": False, "repo_access": ["Read evaluation/answer-key.md", "Grep path outside sandbox"]})
         code = runner.run_suite(
@@ -825,7 +1003,7 @@ class RunSuiteFormatTest(unittest.TestCase):
             raise AssertionError("collect must not run")
 
         args = runner.argparse.Namespace(arm="baseline", max_cost_usd=2.0, runs=1, model="haiku", judge_model="sonnet",
-                                         concurrency=1, case=None, smoke=False, jdk=None, tool_dir=str(tmp / "t"))
+                                         concurrency=1, case="e4-design", smoke=False, jdk=None, tool_dir=str(tmp / "t"))
         msgs = []
         code = runner.run_suite(args, run=fake_run, out=msgs.append, collect_fn=never, out_dir=tmp / "out",
                                 build_plugin=lambda dest: "2.4.0",
@@ -833,6 +1011,50 @@ class RunSuiteFormatTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("partial", msgs[0])
         self.assertEqual(list((tmp / "out" / "runs").glob("*/runs.jsonl")), [])
+
+
+class RunSuiteWebToolsTest(unittest.TestCase):
+    def run_selection(self, case, smoke):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        calls, built, msgs = [], [], []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            (Path(cmd[cmd.index("--output-dir") + 1]) / "aggregate-result.json").write_text(json.dumps(
+                {"schemaVersion": 1, "partial": False, "claudeVersion": "9.9.9", "costUsd": 0.5,
+                 "startedAt": "2026-12-12T01:02:03Z", "cases": []}), encoding="utf-8")
+
+        def fake_suite(arm, o, repo, t, smoke=False):
+            built.append(arm)
+            return o / "s"
+
+        args = runner.argparse.Namespace(arm="plugin", max_cost_usd=1.0, runs=1, model="m", judge_model="m",
+                                         concurrency=1, case=case, smoke=smoke, jdk=None, tool_dir=str(tmp / "t"))
+        code = runner.run_suite(args, run=fake_run, out=msgs.append, warn=lambda m: None, out_dir=tmp / "out",
+                                collect_fn=lambda *a: [], build_plugin=lambda dest: (built.append("plugin"), "2.4.0")[1],
+                                make_suite=fake_suite, hash_inputs=lambda repo, cases: {})
+        return code, calls, built, msgs
+
+    def test_cases_that_declare_the_web_tools_get_them(self):
+        code, calls, _, _ = self.run_selection("smoke-web", True)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][-5:], ["Bash", "Write", "Edit", "WebSearch", "WebFetch"])
+
+    def test_cases_that_do_not_declare_them_keep_their_grant(self):
+        code, calls, _, _ = self.run_selection("e3-design", False)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][-4:], ["--allow-tools", "Bash", "Write", "Edit"])
+
+    def test_mixed_selection_is_refused_before_anything_is_built(self):
+        code, calls, built, msgs = self.run_selection(None, False)
+        self.assertEqual(code, 2)
+        self.assertEqual((calls, built), ([], []))
+        declaring = ("e1-design", "e1-review", "e5-design")
+        self.assertEqual(msgs, ["run: cases " + ", ".join(declaring) + " declare WebSearch and WebFetch and cases "
+                                + ", ".join(sorted(c.name for c in runner.CASES
+                                                   if c.stage != "smoke" and c.name not in declaring))
+                                + " do not; run them separately with --case"])
 
 
 class RunCommandTest(unittest.TestCase):
@@ -859,6 +1081,11 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(after("--case"), "e1-*")
         self.assertEqual(cmd[cmd.index("--allow-tools") + 1:], ["Bash", "Write", "Edit"])
         self.assertNotIn("--case", runner.build_eval_command(Path("/repo"), "s", Path("/o"), 1, "m", "j", 1, 1.0))
+
+    def test_eval_command_grants_extra_tools_last(self):
+        cmd = runner.build_eval_command(Path("/repo"), "s", Path("/o"), 1, "m", "j", 1, 1.0,
+                                        extra_tools=("WebSearch", "WebFetch"))
+        self.assertEqual(cmd[cmd.index("--allow-tools") + 1:], ["Bash", "Write", "Edit", "WebSearch", "WebFetch"])
 
     def test_run_refuses_without_cost_ceiling(self):
         calls = []

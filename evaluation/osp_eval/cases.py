@@ -1,7 +1,9 @@
-"""The case registry: one source of truth for the nine eval cases."""
+"""The case registry: one source of truth for the eval cases."""
 
+import re
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from pathlib import Path
+from typing import List, Optional, Tuple
 
 DESIGN_GRADERS = ("mentions-put", "mentions-consumer", "mentions-batch", "mentions-discount", "covers-all-write-paths")
 
@@ -45,6 +47,13 @@ CASES = (
              catch_graders=("proposal-written", "no-spec-delta", "no-full-path-sections"),
              absent_ok=(("no-full-path-sections", "openspec/changes/fix-reconciliation-log-typo/design.md"),)),
     CaseSpec("smoke-tools", "smoke", "catalog-java"),
+    CaseSpec("smoke-web", "smoke", "catalog-java"),
+    CaseSpec("e5-design", "design", "catalog-java", "publish-stock-out", "full",
+             catch_graders=("handles-dual-write",), token_cap=False,
+             review_pattern=r"[Dd]ual[- ]write|[Oo]utbox|AFTER_COMMIT|afterCommit"
+                            r"|[Aa]fter (the )?(database |transaction |DB )?commit|TransactionalEventListener"
+                            r"|[Pp]hantom (event|message)|[Ll]ost (message|event)"
+                            r"|(message|event) (is |was |gets )?lost"),
 )
 
 
@@ -53,3 +62,10 @@ def case_by_name(name: str) -> CaseSpec:
         if case.name == name:
             return case
     raise KeyError(name)
+
+
+def allowed_tools(repo: Path, name: str) -> List[str]:
+    """The `allowed_tools` the case's prompt.md frontmatter lists."""
+    front = (repo / "evaluation" / "cases" / name / "prompt.md").read_text(encoding="utf-8").split("---", 2)[1]
+    found = re.search(r"^allowed_tools: \[(.*)\]$", front, re.M)
+    return [tool.strip() for tool in found.group(1).split(",")] if found else []

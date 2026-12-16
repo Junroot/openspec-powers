@@ -28,6 +28,13 @@ How found: grep -rn "ItemRepository" src/main --include=*.java --include=*.kt, t
 
 None found: searched for existing cache helpers (grep -rn "@Cacheable\|RedisTemplate" src/main).
 
+## Prior Art
+
+| Source | Practice | Pitfall | Handled by |
+|---|---|---|---|
+| https://example.com/cache-aside-guide | Evict the key after the write commits | A concurrent read refills the old value | D2, RF2 |
+| unverified | Short TTL as a backstop | Stale reads until the TTL passes | Risk |
+
 ## Risks / Trade-offs
 
 - [Eviction fails after commit] → log and rely on the TTL.

@@ -44,7 +44,9 @@ git add -A
 git -c user.name=eval -c user.email=eval@example.invalid commit -q -m "Initial commit"
 
 if [ "$approve" = "1" ]; then
-  # Approval needs a passing review of the current files, so the scaffold writes one.
+  # Approval needs a research summary and a passing review of the current files, so the scaffold writes both.
+  note=$(python3 "$repo/scripts/osp_cli.py" research-start "openspec/changes/$change" | head -n 1)
+  printf '\n## Summary\n\nNone found: seeded for evaluation.\n' >> "$note"
   review=$(python3 "$repo/scripts/osp_cli.py" review-start "openspec/changes/$change" --new)
   printf 'Verdict: pass\n' >> "$review"
   python3 "$repo/scripts/osp_cli.py" approve "openspec/changes/$change" >/dev/null

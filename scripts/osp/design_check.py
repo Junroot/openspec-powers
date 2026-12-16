@@ -7,9 +7,10 @@ from typing import List
 from osp.md import parse_table, read_text, sections, strip_comments
 from osp.report import Problem
 
-REQUIRED_SECTIONS = ("Decisions", "Impact Map", "Reuse Map", "Review Focus")
+REQUIRED_SECTIONS = ("Decisions", "Impact Map", "Reuse Map", "Prior Art", "Review Focus")
 IMPACT_COLUMNS = ["entry point", "state touched", "relation to this change", "action", "decisions"]
 REUSE_COLUMNS = ["existing code", "how it is reused"]
+PRIOR_ART_COLUMNS = ["source", "practice", "pitfall", "handled by"]
 MAX_REVIEW_FOCUS = 5
 
 _DECISION = re.compile(r"^###\s+D(\d+):\s*\S")
@@ -17,6 +18,8 @@ _RF_LINE = re.compile(r"^[-*]\s+RF(\d+):(.*)$")
 _WORD = re.compile(r"\w")
 _EMPTY_CELL = {"—", "-", "–", ""}
 _ID = re.compile(r"^D\d+$")
+_PRIOR_ART_ID = re.compile(r"^(D|RF)(\d+)$", re.I)
+_NA = re.compile(r"^N/A:(.*)$", re.I | re.S)
 
 
 def _has_line(body: str, prefix: str) -> bool:
@@ -95,9 +98,73 @@ def check_design(design_path: Path) -> List[Problem]:
                 "or a line starting 'None found:'",
             ))
 
+    if "Prior Art" in secs:
+        problems.extend(_check_prior_art(secs["Prior Art"], text, secs.get("Risks / Trade-offs")))
+
     if "Review Focus" in secs:
         problems.extend(_check_review_focus(secs["Review Focus"], text))
 
+    return problems
+
+
+def _check_prior_art(body: str, text: str, risks) -> List[Problem]:
+    header, rows = parse_table(body)
+    rows = _filled_rows(rows)
+    if header and [h.lower() for h in header] != PRIOR_ART_COLUMNS:
+        return [Problem(
+            "prior-art-columns",
+            "Prior Art header must be 'Source | Practice | Pitfall | Handled by'; found '%s'" % " | ".join(header),
+        )]
+    if not rows:
+        if _has_line(body, "None found:"):
+            return []
+        return [Problem(
+            "prior-art-empty",
+            "'## Prior Art' needs a '| Source | Practice | Pitfall | Handled by |' table with rows, "
+            "or a line starting 'None found:' followed by what you searched",
+        )]
+    decisions = set(decision_ids(text))
+    focus = set(review_focus_ids(text))
+    risks_ok = risks is not None and bool(_WORD.search(risks))
+    problems: List[Problem] = []
+    for n, row in enumerate(rows, 1):
+        where = "Prior Art row %d ('%s')" % (n, row[0].strip())
+        if len(row) != len(PRIOR_ART_COLUMNS):
+            problems.append(Problem("prior-art-columns", "%s has %d cells, expected 4" % (where, len(row))))
+            continue
+        cell = row[3].strip()
+        if cell in _EMPTY_CELL:
+            problems.append(Problem(
+                "prior-art-handled-by",
+                "%s has an empty Handled by; cite D<n>, RF<n>, Risk, or 'N/A: <reason>'" % where,
+            ))
+            continue
+        na = _NA.match(cell)
+        if na:
+            if not _WORD.search(na.group(1)):
+                problems.append(Problem("prior-art-handled-by", "%s has 'N/A:' with no reason" % where))
+            continue
+        for token in (t.strip() for t in cell.split(",")):
+            m = _PRIOR_ART_ID.match(token)
+            if m:
+                ident = "%s%s" % (m.group(1).upper(), m.group(2))
+                if ident not in (decisions if m.group(1).upper() == "D" else focus):
+                    problems.append(Problem(
+                        "prior-art-unknown-id",
+                        "%s cites %s, which design.md does not define" % (where, ident),
+                    ))
+            elif token.lower() == "risk":
+                if not risks_ok:
+                    problems.append(Problem(
+                        "prior-art-risk",
+                        "%s cites Risk but '## Risks / Trade-offs' is missing or empty" % where,
+                    ))
+            else:
+                problems.append(Problem(
+                    "prior-art-handled-by",
+                    "%s has '%s' in Handled by; use D<n>, RF<n>, Risk, or a whole cell 'N/A: <reason>'"
+                    % (where, token or "an empty item"),
+                ))
     return problems
 
 

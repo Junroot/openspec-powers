@@ -47,12 +47,20 @@ Run commands from the project root (the directory that holds `openspec/`).
    adding each key from `superpowers_plugins` to `.claude/settings.local.json` (personal and not
    committed), for example `{"enabledPlugins": {"superpowers@claude-plugins-official": false}}`.
    Merge into the file if it exists. Change it only after a yes.
-7. **Finish.** Run `doctor --root .` again and report the result. Tell the user there is nothing
+7. **Web research.** If `web_allowed` is false, tell the user three things. On the full path, a
+   research agent searches the web before each design. Claude Code asks permission for every
+   WebSearch and every WebFetch domain. The allow rules would apply to every session in this
+   project. Offer to run `allow-web --root .`, which adds `WebSearch` and `WebFetch` to
+   `permissions.allow` in `.claude/settings.local.json` and keeps everything else in the file.
+   Run it only after a yes; it prints `added`, `present`, or `invalid`. On a no, say the prompts
+   will appear and that lookups the user denies become `unverified` rows. On `invalid`, tell the
+   user the file could not be read and was left unchanged.
+8. **Finish.** Run `doctor --root .` again and report the result. Tell the user there is nothing
    to commit: changes they make with openspec-powers are ordinary `spec-driven` changes.
 
 ## Rules
 
 - Ask before every action that changes the user's environment or the shared repository:
-  installing the OpenSpec CLI, `openspec init`, and editing `.claude/settings.local.json`.
+  installing the OpenSpec CLI, `openspec init`, `allow-web`, and editing `.claude/settings.local.json`.
 - Leave `openspec/config.yaml`, `.gitignore`, and `.claude/settings.json` untouched; they are
   shared with the team.

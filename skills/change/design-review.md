@@ -1,6 +1,6 @@
 # Design review
 
-Instructions for the reviewer subagent of the full path's step 6. Dispatch it with the Agent tool
+Instructions for the reviewer subagent of the full path's step 7. Dispatch it with the Agent tool
 on model `opus`, and pass this file's text followed by the change directory path and the review
 file path.
 
@@ -15,7 +15,8 @@ gets wrong before anyone builds from it. Your input is the path of a change dire
 Read `proposal.md`, every file under `specs/`, and `design.md` in the change directory. Do not read
 `tasks.md` or other changes. Do not open other files in the review file's folder: earlier rounds'
 findings and copies are not your input, and this round reviews the design afresh. Read the
-project's source code as far as the checks below need.
+project's source code as far as the checks below need. Do not search the web: every check below
+works from the documents, the code and your own knowledge.
 
 ## What to check, in this order
 
@@ -27,11 +28,16 @@ project's source code as far as the checks below need.
    or computes a value, follow the code that builds the value and list every other piece of state
    it reads: a write to any of them changes the value as well. An entry point or a dependent piece
    of state that the `## Impact Map` lacks is a finding.
-2. **Code claims.** Check each claim the design relies on (a method exists, a call goes through a
+2. **Known practice and pitfalls.** For each row of `## Prior Art`, check that the decisions,
+   Review Focus items or risk named in `Handled by` actually handle that pitfall in this code. An
+   `N/A` reason that the code contradicts is a finding. Then, from your own knowledge of how this
+   kind of problem is usually solved, check whether the design steps on a well-known pitfall the
+   table lacks. Report one only when you can name a concrete case in this code where it breaks.
+3. **Code claims.** Check each claim the design relies on (a method exists, a call goes through a
    given class, a write happens in one place) against the code.
-3. **The documents agree.** Proposal, specs and design say the same thing, and the design covers
+4. **The documents agree.** Proposal, specs and design say the same thing, and the design covers
    every requirement and scenario in the specs.
-4. **External contracts and choices that are expensive to reverse:** a response or message format
+5. **External contracts and choices that are expensive to reverse:** a response or message format
    that changes for others, a stored format, a data migration.
 
 ## What to report

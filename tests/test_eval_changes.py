@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from osp.design_check import check_design
 from tests.helpers import OPENSPEC, REPO_ROOT, run
 
 EVAL = REPO_ROOT / "evaluation"
@@ -107,10 +108,10 @@ class ReviewSeedTests(unittest.TestCase):
             self.assertIn(name, design)
         self.assertFalse((root / "tasks.md").exists())
 
-    def test_review_seed_passes_check_design(self):
-        result = subprocess.run(["python3", str(CLI), "check-design", str(change_dir(*SEED))],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_review_seed_lacks_only_prior_art(self):
+        # The seed models a change made before the research step existed; it is left without the section.
+        problems = check_design(change_dir(*SEED) / "design.md")
+        self.assertEqual([p.code for p in problems], ["missing-section:Prior Art"])
 
     @unittest.skipIf(OPENSPEC is None, "openspec not installed")
     def test_review_seed_validates(self):

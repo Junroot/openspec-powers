@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable, List, Mapping, Optional
 
+from osp.settings import web_allowed
+
 MIN_OPENSPEC = (2, 4, 0)
 SUPPORTED_SCHEMA = "spec-driven"
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -78,4 +80,5 @@ def doctor(project_root: Optional[Path], env: Mapping[str, str], run: Callable =
         "state_excluded": _state_excluded(project_root, run),
         "superpowers_installed": bool(superpowers),
         "superpowers_plugins": superpowers,
+        "web_allowed": project_root is not None and web_allowed(project_root),
     }

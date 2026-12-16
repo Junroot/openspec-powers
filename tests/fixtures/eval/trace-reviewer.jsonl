@@ -1,5 +1,5 @@
 {"type":"system","subtype":"init","slash_commands":["compact","openspec-skills:openspec-propose","openspec-powers:change"]}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"openspec-powers:change"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"Builder check","prompt":"Read the design.","subagent_type":"general-purpose","model":"sonnet"}}]}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"Design review","prompt":"Review the design.","subagent_type":"general-purpose","model":"opus"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"Design review","prompt":"You did not write this design. Review it.","subagent_type":"general-purpose","model":"opus"}}]}}
 {"type":"result","subtype":"success","num_turns":4,"total_cost_usd":0.09,"modelUsage":{"claude-sonnet-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":0.04},"claude-opus-5-5":{"inputTokens":80,"outputTokens":20,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"costUSD":0.05}}}

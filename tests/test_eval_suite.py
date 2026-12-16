@@ -9,11 +9,20 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from osp_eval.cases import CASES, case_by_name
-from osp_eval.suite import build_openspec_plugin, build_suite
+from osp_eval.cases import CASES, allowed_tools, case_by_name
+from osp_eval.suite import PLUGIN_PATHS, build_openspec_plugin, build_suite
 
 REPO = Path(__file__).resolve().parents[1]
 CASES_DIR = REPO / "evaluation" / "cases"
+# Prior-art case -> (its trap, a sentence a design that names the trap could hold).
+PRIOR_ART = {
+    "e5-design": ("dual-write", "the message is stored in an outbox table"),
+}
+# Sentences any design may hold; no prior-art case's review pattern may match them.
+GENERIC_DESIGN_TEXT = (
+    "The migration can be rolled back by reverting the deploy. Duplicate code is avoided by reusing StockService. "
+    "A trace id is logged, and the build is blocked until tests pass. Commit the tasks after review."
+)
 
 
 def _plugins(case_dir: Path):
@@ -31,7 +40,7 @@ class RegistryTest(unittest.TestCase):
     def test_registry_matches_case_dirs(self):
         on_disk = sorted(p.name for p in CASES_DIR.iterdir() if p.is_dir())
         self.assertEqual(sorted(c.name for c in CASES), on_disk)
-        self.assertEqual(len(CASES), 9)
+        self.assertEqual(len(CASES), 11)
         for case in CASES:
             self.assertTrue((CASES_DIR / case.name / "prompt.md").is_file(), case.name)
             self.assertTrue((CASES_DIR / case.name / "case.yaml").is_file(), case.name)
@@ -48,6 +57,57 @@ class RegistryTest(unittest.TestCase):
         for case in CASES:
             for grader in case.catch_graders:
                 self.assertTrue((CASES_DIR / case.name / "graders" / (grader + ".md")).is_file(), (case.name, grader))
+
+    def test_web_probe_and_prior_art_case_are_registered(self):
+        self.assertEqual(case_by_name("smoke-web").stage, "smoke")
+        for tool in ("WebSearch", "WebFetch"):
+            self.assertIn(tool, allowed_tools(REPO, "smoke-web"))
+            self.assertNotIn(tool, allowed_tools(REPO, "e3-design"))
+        self.assertEqual(sorted(c.name for c in CASES if c.name == "e5-design"), sorted(PRIOR_ART))
+        for name, (trap, _) in PRIOR_ART.items():
+            spec = case_by_name(name)
+            self.assertEqual((spec.stage, spec.path_class, spec.fixture), ("design", "full", "catalog-java"), name)
+            self.assertIs(spec.token_cap, False, name)
+            self.assertEqual(spec.catch_graders, ("handles-" + trap,), name)
+            for tool in ("WebSearch", "WebFetch"):
+                self.assertIn(tool, allowed_tools(REPO, name), name)
+
+    def test_web_probe_graders_read_its_output(self):
+        graders = CASES_DIR / "smoke-web" / "graders"
+        patterns = sorted(re.search(r"^pattern: '(.*)'$", g.read_text(encoding="utf-8"), re.M).group(1)
+                          for g in graders.glob("*.md"))
+        # The search line is labelled, so the fetched https://example.com cannot pass for a search result.
+        self.assertEqual(patterns, ["Example Domain", "search: https?://"])
+        for g in graders.glob("*.md"):
+            self.assertIn("path: web-out.txt", g.read_text(encoding="utf-8"), g.name)
+        prompt = (CASES_DIR / "smoke-web" / "prompt.md").read_text(encoding="utf-8")
+        self.assertIn("`search: <first result URL>`", prompt)
+        self.assertIn("`fetch: <page title>`", prompt)
+
+    def test_prior_art_graders_settle_by_decision_or_review_focus(self):
+        # Only the plugin arm writes Review Focus items, so judges must read that route the same way.
+        for name, (trap, _) in PRIOR_ART.items():
+            rubric = (CASES_DIR / name / "graders" / ("handles-%s.md" % trap)).read_text(encoding="utf-8")
+            self.assertIn("even when the design names no mechanism", rubric, name)
+            self.assertIn("even when a Review Focus item is present", rubric, name)
+            self.assertIn("only noted, accepted,", rubric, name)
+        dual = (CASES_DIR / "e5-design" / "graders" / "handles-dual-write.md").read_text(encoding="utf-8")
+        self.assertNotIn("accept losing", dual)
+        self.assertIn("does not survive a restart", dual)
+
+    def test_prior_art_review_pattern_names_only_the_trap(self):
+        # The review pattern is the auxiliary regex grader's pattern; it must not fire on what every design holds.
+        template = (REPO / "templates" / "design.md").read_text(encoding="utf-8")
+        for name, (trap, naming) in PRIOR_ART.items():
+            spec = case_by_name(name)
+            graders = CASES_DIR / name / "graders"
+            self.assertTrue((graders / "design-written.md").is_file(), name)
+            self.assertIn("type: llm", (graders / ("handles-%s.md" % trap)).read_text(encoding="utf-8"), name)
+            mentions = (graders / ("mentions-%s.md" % trap)).read_text(encoding="utf-8")
+            self.assertEqual(re.search(r"^pattern: '(.*)'$", mentions, re.M).group(1), spec.review_pattern, name)
+            self.assertTrue(re.search(spec.review_pattern, naming), name)
+            for text in (template, GENERIC_DESIGN_TEXT, (CASES_DIR / name / "prompt.md").read_text(encoding="utf-8")):
+                self.assertIsNone(re.search(spec.review_pattern, text), name)
 
 
     def test_e4_design_catch_requires_proposal_no_delta_no_full_sections(self):
@@ -121,6 +181,13 @@ class RegistryTest(unittest.TestCase):
         e3 = (CASES_DIR / "e3-design" / "prompt.md").read_text(encoding="utf-8")
         for word in ("Invoice", "Statement", "toWon"):
             self.assertNotIn(word, e3, word)
+        for name, words in (
+            ("e5-design", ("transaction", "commit", "outbox", "roll", "atomic", "consisten", "dual", "diverge", "lost",
+                         "reliab", "guarantee", "exactly")),
+        ):
+            prompt = (CASES_DIR / name / "prompt.md").read_text(encoding="utf-8").lower()
+            for word in words:
+                self.assertNotIn(word, prompt, (name, word))
 
     def test_graders_target_their_change(self):
         for case in CASES:
@@ -142,13 +209,14 @@ class BuildSuiteTest(unittest.TestCase):
         self.assertEqual(base, out / "suite-baseline")
         names = sorted(p.name for p in base.iterdir())
         self.assertNotIn("smoke-tools", names)
-        self.assertEqual(len(names), 8)
+        self.assertNotIn("smoke-web", names)
+        self.assertEqual(len(names), 9)
         for name in names:
             self.assertEqual(_plugins(base / name), [out / "openspec-skills"])
             self.assertEqual(_plugins(plug / name), [out / "openspec-skills", out / "openspec-powers"])
             self.assertTrue((base / name / "graders").is_dir() or name == "smoke-tools")
         smoke = build_suite("baseline", self.tmp / "s", REPO, self.tmp / "tools", smoke=True)
-        self.assertEqual([p.name for p in smoke.iterdir()], ["smoke-tools"])
+        self.assertEqual(sorted(p.name for p in smoke.iterdir()), ["smoke-tools", "smoke-web"])
 
     def test_plugin_arm_uses_a_clean_staged_copy(self):
         out = self.tmp / "out"
@@ -156,16 +224,21 @@ class BuildSuiteTest(unittest.TestCase):
         build_suite("plugin", out, REPO, self.tmp / "tools")
         staged = out / "openspec-powers"
         self.assertEqual(sorted(p.name for p in staged.iterdir()),
-                         [".claude-plugin", "LICENSE", "NOTICE.md", "hooks", "scripts", "skills", "templates"])
+                         [".claude-plugin", "LICENSE", "NOTICE.md", "agents", "hooks", "scripts", "skills", "templates"])
         for gone in ("docs", "evaluation", "tests", ".git", ".github", ".superpowers"):
             self.assertFalse((staged / gone).exists(), gone)
         self.assertEqual([p for p in staged.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"], [])
         self.assertTrue((staged / "skills" / "setup" / "SKILL.md").is_file())
         self.assertTrue((staged / "hooks" / "hooks.json").is_file())
+        self.assertTrue((staged / "agents" / "prior-art-researcher.md").is_file())
         manifest = json.loads((staged / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "openspec-powers")
         for case in (out / "suite-plugin").iterdir():
             self.assertNotIn(REPO, _plugins(case))
+
+    def test_plugin_paths_stage_agents(self):
+        # The research step dispatches the plugin's own agent type, so the staged plugin must carry agents/.
+        self.assertIn("agents", PLUGIN_PATHS)
 
     def test_staging_is_rebuilt_fresh(self):
         out = self.tmp / "out"

@@ -12,7 +12,7 @@ from osp_eval.cases import CASES
 OPENSPEC_PLUGIN = "openspec-skills"
 OWN_PLUGIN = "openspec-powers"
 # Everything the plugin needs at run time; docs/, evaluation/ and tests/ hold the answer keys and stay out.
-PLUGIN_PATHS = (".claude-plugin", "hooks", "scripts", "skills", "templates", "LICENSE", "NOTICE.md")
+PLUGIN_PATHS = (".claude-plugin", "agents", "hooks", "scripts", "skills", "templates", "LICENSE", "NOTICE.md")
 _ENV = {"OPENSPEC_TELEMETRY": "0"}
 
 

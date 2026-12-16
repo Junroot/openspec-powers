@@ -10,6 +10,7 @@ STATE_DIR = ".openspec-powers"
 STATE_FILE = "state.json"
 APPROVALS_DIR = "approvals"
 REVIEWS_DIR = "reviews"
+RESEARCH_DIR = "research"
 EXCLUDE_LINE = ".openspec-powers/"
 # Personal files that must never reach the shared repository: plugin state, and the per-user
 # Claude Code settings the setup skill may write (Superpowers opt-out).
@@ -42,6 +43,10 @@ def approval_path(root: Path, change: str) -> Path:
 
 def reviews_path(root: Path, change: str) -> Path:
     return root / STATE_DIR / REVIEWS_DIR / change
+
+
+def research_path(root: Path, change: str) -> Path:
+    return root / STATE_DIR / RESEARCH_DIR / ("%s.md" % change)
 
 
 def locate_change(change_dir: Path) -> Optional[Tuple[Path, str]]:

@@ -13,9 +13,11 @@ from osp.approval import approval_status, write_approval
 from osp.design_check import check_design
 from osp.doctor import doctor
 from osp.report import Problem, emit
+from osp.research import research_summary, start_research
+from osp.settings import allow_web
 from osp.review import ReviewLimit, latest_review, review_covers, start_review
 from osp.state import (
-    approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, read_current, reviews_path,
+    approval_path, clear_current, ensure_git_exclude, find_project_root, locate_change, read_current, research_path, reviews_path,
     write_current,
 )
 from osp.tasks_check import check_tasks
@@ -80,6 +82,9 @@ def cmd_approve(args) -> int:
     if problems:
         emit(problems)
         return 1
+    if research_summary(research_path(root, name)) is None:
+        return _error("no prior-art research summary for %s; run research-start and the research step "
+                      "(full-path.md step 3) first" % name, 1)
     latest = latest_review(reviews_path(root, name))
     if latest is None:
         return _error("no design review found; run review-start and the review first", 1)
@@ -104,6 +109,32 @@ def cmd_review_start(args) -> int:
         print(str(e), file=sys.stderr)
         return 1
     print(path)
+    return 0
+
+
+def cmd_research_start(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    _exclude(root)
+    note = research_path(root, name)
+    created = start_research(Path(args.change_dir), note, new=args.new)
+    print(note)
+    if not created:
+        print("exists")
+    return 0
+
+
+def cmd_research_summary(args) -> int:
+    located = _locate(args.change_dir)
+    if located is None:
+        return 2
+    root, name = located
+    summary = research_summary(research_path(root, name))
+    if summary is None:
+        return _error("no research summary for %s; run research-start and the research step first" % name, 1)
+    print(summary)
     return 0
 
 
@@ -237,6 +268,13 @@ def cmd_doctor(args) -> int:
     return 0 if report["openspec_ok"] else 1
 
 
+def cmd_allow_web(args) -> int:
+    root = _root(args.root) or Path.cwd()
+    result = allow_web(root)
+    print(result)
+    return 1 if result == "invalid" else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="osp", description="openspec-powers helper")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -253,6 +291,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("change_dir")
     p.add_argument("--new", action="store_true", help="start a new review loop: delete earlier round files")
     p.set_defaults(func=cmd_review_start)
+
+    p = sub.add_parser("research-start", help="create the prior-art research note and print its path")
+    p.add_argument("change_dir")
+    p.add_argument("--new", action="store_true", help="start over: delete the existing note")
+    p.set_defaults(func=cmd_research_start)
+
+    p = sub.add_parser("research-summary", help="print the research note's summary, or fail when it has none")
+    p.add_argument("change_dir")
+    p.set_defaults(func=cmd_research_summary)
 
     p = sub.add_parser("approve", help="record the design approval after a passing review of the current files")
     p.add_argument("change_dir")
@@ -302,6 +349,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="report OpenSpec, schema, and Superpowers status as JSON")
     p.add_argument("--root")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("allow-web", help="allow WebSearch and WebFetch in .claude/settings.local.json")
+    p.add_argument("--root")
+    p.set_defaults(func=cmd_allow_web)
     return parser
 
 

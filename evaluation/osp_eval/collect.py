@@ -9,7 +9,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 from osp_eval.cases import CaseSpec, case_by_name
 from osp_eval.grade import _skip_symlinks, date_check_ok, grade_workspace
@@ -32,6 +32,21 @@ SCHEMA_VERSION = 1
 _RUN_KEYS = ("tracePath", "graders", "score", "costUsd")
 
 
+REVIEW_MARK = "You did not write this design"
+FINAL_MARK = "You did not write this code"
+RESEARCH_MARK = "You research how experienced engineers solve the problem an OpenSpec change is about to solve."
+RESEARCH_AGENT = "prior-art-researcher"
+_NOTES_DIR = ".openspec-powers/research/"
+
+
+class AgentCall(NamedTuple):
+    """One subagent call: its kind ("design-review", "final-review", "research" or "other"), the model it ran on
+    and the length of the reply it returned (None when the trace holds no result for it)."""
+    kind: str
+    model: str
+    result_chars: Optional[int]
+
+
 @dataclass
 class TraceInfo:
     tokens: Optional[int] = None
@@ -40,7 +55,8 @@ class TraceInfo:
     has_init: bool = False
     repo_access: List[str] = field(default_factory=list)
     skills: List[str] = field(default_factory=list)
-    agent_models: List[str] = field(default_factory=list)  # the `model` input of each subagent call, in order
+    agent_calls: List[AgentCall] = field(default_factory=list)  # every subagent call, in order
+    notes_read: int = 0  # research-note reads by the main agent (not by a subagent)
     helper_records: List[Tuple[str, str]] = field(default_factory=list)  # (task, expect) the helper said it recorded
 
 
@@ -115,11 +131,66 @@ def _result_text(content) -> str:
     return ""
 
 
+_ASYNC_NOTICE = "Async agent launched successfully."
+_FILE_KINDS = (("prior-art.md", "research"), ("design-review.md", "design-review"), ("final-review.md", "final-review"))
+
+
+def _agent_kind(tool_input: dict) -> str:
+    """Research when the subagent type or the research mark says so; then the review marks; then the instruction
+    file the prompt names (a dispatch may say "Read <dir>/final-review.md and follow it" instead of quoting it)."""
+    prompt = tool_input.get("prompt")
+    prompt = prompt if isinstance(prompt, str) else ""
+    agent = tool_input.get("subagent_type")
+    if (isinstance(agent, str) and agent.endswith(RESEARCH_AGENT)) or RESEARCH_MARK in prompt:
+        return "research"
+    if REVIEW_MARK in prompt:
+        return "design-review"
+    if FINAL_MARK in prompt:
+        return "final-review"
+    for name, kind in _FILE_KINDS:
+        if name in prompt:
+            return kind
+    return "other"
+
+
+def _agent_reply(event: dict, item: dict) -> Tuple[Tuple[Optional[int], Optional[int]], Optional[str]]:
+    """((length of `tool_use_result.content`, length of the tool_result block's text), resolved model) of an Agent
+    call's result. The content is the subagent's reply alone; the block's text wraps it in a harness frame. An
+    async launch holds neither: its reply comes later in a task_notification event."""
+    extra = event.get("tool_use_result")
+    extra = extra if isinstance(extra, dict) else {}
+    model = extra.get("resolvedModel")
+    model = model if isinstance(model, str) and model else None
+    text = _result_text(item.get("content"))
+    if extra.get("isAsync") is True or extra.get("status") == "async_launched" or text.startswith(_ASYNC_NOTICE):
+        return (None, None), model
+    if "content" in extra and isinstance(extra["content"], (str, list)):
+        return (len(_result_text(extra["content"])), len(text)), model
+    return (None, len(text)), model
+
+
+_NOTE_FILE = re.compile(re.escape(_NOTES_DIR) + r"[^\s\"']")
+
+
+def _touches_notes(name: str, tool_input) -> bool:
+    """True when a call reads the content of a research note: a Read or Bash naming a file under the notes
+    directory (a bare listing of the directory does not), or a Grep aimed at the directory. Glob lists names only."""
+    if not isinstance(tool_input, dict):
+        return False
+    if name == "Grep":
+        return any(_NOTES_DIR in str(tool_input.get(key) or "") for key in ("path", "glob"))
+    key = {"Read": "file_path", "Bash": "command"}.get(name)
+    return key is not None and _NOTE_FILE.search(str(tool_input.get(key) or "")) is not None
+
+
 def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path] = None) -> TraceInfo:
     info = TraceInfo()
     repo_s = str(repo) if repo else None
     sandbox_s = str(sandbox) if sandbox else None
     usage = None
+    ids = {}  # type: Dict[str, int]  # tool_use id of an Agent call -> its index in info.agent_calls
+    replies = {}  # type: Dict[int, Tuple[Optional[int], Optional[int]]]  # call index -> (content, block) lengths
+    summaries = {}  # type: Dict[str, int]  # tool_use id -> length of a task_notification summary
     try:
         lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -138,11 +209,21 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
                     info.plugins.add(command.split(":", 1)[0])
         if event.get("type") == "result" and isinstance(event.get("modelUsage"), dict):
             usage = event["modelUsage"]
+        if event.get("type") == "system" and event.get("subtype") == "task_notification":
+            if isinstance(event.get("tool_use_id"), str) and isinstance(event.get("summary"), str):
+                summaries[event["tool_use_id"]] = len(event["summary"])
         message = event.get("message")
         if event.get("type") == "user" and isinstance(message, dict) and isinstance(message.get("content"), list):
             for item in message["content"]:
                 if isinstance(item, dict) and item.get("type") == "tool_result":
                     info.helper_records += _RECORDED.findall(_result_text(item.get("content")))
+                    index = ids.get(item.get("tool_use_id")) if event.get("parent_tool_use_id") is None else None
+                    if index is not None and index not in replies:
+                        reply, resolved = _agent_reply(event, item)
+                        replies[index] = reply
+                        call = info.agent_calls[index]
+                        if call.model == "inherit" and resolved:
+                            info.agent_calls[index] = call._replace(model=resolved)
         if event.get("type") == "assistant" and isinstance(message, dict) and isinstance(message.get("content"), list):
             for item in message["content"]:
                 if isinstance(item, dict) and item.get("type") == "tool_use":
@@ -153,10 +234,21 @@ def parse_trace(path: Path, repo: Optional[Path] = None, sandbox: Optional[Path]
                             info.skills.append(skill)
                     if item.get("name") in _AGENT_TOOLS and isinstance(tool_input, dict):
                         model = tool_input.get("model")
-                        info.agent_models.append(model if isinstance(model, str) and model else "inherit")
+                        info.agent_calls.append(AgentCall(
+                            _agent_kind(tool_input), model if isinstance(model, str) and model else "inherit", None))
+                        if isinstance(item.get("id"), str):
+                            ids[item["id"]] = len(info.agent_calls) - 1
+                    if event.get("parent_tool_use_id") is None and _touches_notes(item.get("name"), tool_input):
+                        info.notes_read += 1
                     for flag in _flags(str(item.get("name") or "?"), item.get("input"), repo_s, sandbox_s):
                         if flag not in info.repo_access and len(info.repo_access) < _MAX_REPO_ACCESS:
                             info.repo_access.append(flag)
+    for tool_id, index in ids.items():
+        # The reply alone (`tool_use_result.content`), then the task_notification summary, then the framed block
+        # text; an async launch notice is none of these, so a call that never reported has no size.
+        content, block = replies.get(index, (None, None))
+        size = content if content is not None else summaries.get(tool_id, block)
+        info.agent_calls[index] = info.agent_calls[index]._replace(result_chars=size)
     if usage is not None:
         info.models = sorted(usage)
         info.tokens = sum(int(entry.get(k) or 0) for entry in usage.values() if isinstance(entry, dict) for k in _TOKEN_KEYS)
@@ -225,14 +317,30 @@ def _mentions(path: Path, pattern: str) -> bool:
         return False
 
 
+def _prior_art_matches(design: Path, pattern: str) -> bool:
+    try:
+        text = design.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    match = re.search(r"^## Prior Art[ \t]*$", text, re.M)
+    if not match:
+        return False
+    rest = text[match.end():]
+    end = re.search(r"^## ", rest, re.M)
+    return re.search(pattern, rest[:end.start()] if end else rest) is not None
+
+
 def _gap_found_by(change_dir: Path, reviews: Path, pattern: Optional[str]) -> Optional[str]:
-    """Who put the case's gap into design.md: "author" (it was there before the first review, or no review ran),
+    """Who put the case's gap into design.md: "prior-art" (the Prior Art section names it),
+    "author" (it was there before the first review, or no review ran),
     "review" (the first review's findings name it), "later" (a later round or a later edit), or "missed"."""
     if not pattern:
         return None
     if not _mentions(change_dir / "design.md", pattern):
         return "missed"
     first, reviewed = reviews / "round-1.md", reviews / "round-1.reviewed" / "design.md"
+    if _prior_art_matches(change_dir / "design.md", pattern):
+        return "prior-art"
     if not first.is_file() or not reviewed.is_file() or _mentions(reviewed, pattern):
         return "author"
     text = first.read_text(encoding="utf-8", errors="replace")
@@ -240,18 +348,23 @@ def _gap_found_by(change_dir: Path, reviews: Path, pattern: Optional[str]) -> Op
     return "review" if re.search(pattern, text[findings.end():] if findings else text) else "later"
 
 
-def _no_review(agent_models: List[str]) -> dict:
-    return {"reviews": 0, "approval": None, "tasks_written": False,
-            "reviewer": any(_REVIEWER_MODEL in model for model in agent_models), "bypass": [],
-            "gap_found_by": None}
+def _reviewer(agent_calls: List[AgentCall], spec: CaseSpec) -> bool:
+    """True when a review ran on opus: a design review on a design case, a final review on an impl case."""
+    kind = "final-review" if spec.stage == "impl" else "design-review"
+    return any(call.kind == kind and _REVIEWER_MODEL in call.model for call in agent_calls)
 
 
-def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[str], repo: Path = None) -> dict:
+def _no_review(agent_calls: List[AgentCall], spec: CaseSpec) -> dict:
+    return {"reviews": 0, "approval": None, "tasks_written": False, "reviewer": _reviewer(agent_calls, spec),
+            "bypass": [], "gap_found_by": None}
+
+
+def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_calls: List[AgentCall], repo: Path = None) -> dict:
     """Design review and approval state of a run's workspace, and any gate bypass on the plugin arm.
 
     A bypass is counted only for full-path design cases: tasks.md without a fresh approval (a write the hook
-    never saw), or an approval with no reviewer subagent call in the trace."""
-    state = _no_review(agent_models)
+    never saw), or an approval with no reviewer subagent call or no research subagent call in the trace."""
+    state = _no_review(agent_calls, spec)
     if not spec.change:
         return state
     approval, review, paths = _osp(repo or Path(__file__).resolve().parents[2])
@@ -267,6 +380,8 @@ def review_state(workspace: Path, spec: CaseSpec, arm: str, agent_models: List[s
             state["bypass"].append("tasks without fresh approval")
         if state["approval"] in ("fresh", "stale") and not state["reviewer"]:
             state["bypass"].append("approval without reviewer")
+        if state["approval"] in ("fresh", "stale") and not any(c.kind == "research" for c in agent_calls):
+            state["bypass"].append("approval without research")
     return state
 
 
@@ -423,7 +538,10 @@ def _record(arm, name, index, entry, graders, error, info, rel, graded, spec, pa
         "grade": graded, "repo_access": list(info.repo_access), "skills": list(info.skills), "path": path,
         "caught": info.tokens is not None and graded is not None and caught(spec, graders, graded),
     }
-    record.update(review if review is not None else _no_review(info.agent_models))
+    record.update(review if review is not None else _no_review(info.agent_calls, spec))
+    sizes = [c.result_chars for c in info.agent_calls if c.kind == "research" and c.result_chars is not None]
+    record.update({"research_calls": sum(1 for c in info.agent_calls if c.kind == "research"),
+                   "research_chars": max(sizes) if sizes else None, "notes_read": info.notes_read})
     record.update(impl or {})
     return record
 
@@ -514,7 +632,7 @@ def collect(aggregate: Path, arm: str, repo: Path, tool_dir: Path, artifacts: Pa
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(trace, str(dest / "trace.jsonl"))
                 path = design_path(workspace, spec)
-                review = review_state(workspace, spec, arm, info.agent_models, repo)
+                review = review_state(workspace, spec, arm, info.agent_calls, repo)
                 impl = impl_state(workspace, spec, arm, info, repo)
                 graded = grade(workspace, spec, repo, tool_dir)
                 records.append(_record(arm, name, index, entry, graders, error, info, rel, graded, spec, path, review,

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from osp.doctor import doctor
+from osp.settings import allow_web
 from osp.state import ensure_git_exclude
 
 
@@ -25,6 +26,14 @@ class DoctorTest(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def test_doctor_reports_web_allowed(self):
+        root = self.home / "proj"
+        root.mkdir()
+        self.assertFalse(doctor(root, self.env, run=fake_run("2.4.0"))["web_allowed"])
+        allow_web(root)
+        self.assertTrue(doctor(root, self.env, run=fake_run("2.4.0"))["web_allowed"])
+        self.assertFalse(doctor(None, self.env, run=fake_run("2.4.0"))["web_allowed"])
 
     def test_doctor_versions(self):
         ok = doctor(None, self.env, run=fake_run("2.4.0"))

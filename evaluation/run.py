@@ -2,6 +2,7 @@
 """Eval harness entry point. Subcommands: preflight, run, report."""
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from typing import List, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from osp_eval import collect as collect_mod, inputs as inputs_mod, report as report_mod, toolchain  # noqa: E402
-from osp_eval.cases import CASES  # noqa: E402
+from osp_eval.cases import CASES, allowed_tools  # noqa: E402
 from osp_eval.grade import run_hidden_test  # noqa: E402
 from osp_eval.suite import build_openspec_plugin, build_suite  # noqa: E402
 
@@ -150,7 +151,7 @@ def preflight(args, run=subprocess.run, out=print) -> int:
 
 
 def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, model: str, judge_model: str,
-                       concurrency: int, max_cost_usd: float, case_glob=None):
+                       concurrency: int, max_cost_usd: float, case_glob=None, extra_tools=()):
     """The `claude plugin eval` command line; the target comes first and --allow-tools last."""
     cmd = [
         "claude", "plugin", "eval", str(repo), "--eval-dir", eval_dir, "--output-dir", str(output_dir),
@@ -160,7 +161,23 @@ def build_eval_command(repo: Path, eval_dir: str, output_dir: Path, runs: int, m
     ]
     if case_glob:
         cmd += ["--case", case_glob]
-    return cmd + ["--allow-tools", "Bash", "Write", "Edit"]
+    return cmd + ["--allow-tools", "Bash", "Write", "Edit", *extra_tools]
+
+
+WEB_TOOLS = ("WebSearch", "WebFetch")
+
+
+def web_tools_grant(args, out):
+    """The web tools to grant: only when every selected case declares both; None when the selection is mixed."""
+    selected = [c.name for c in CASES if (c.stage == "smoke") == bool(args.smoke)
+                and (not args.case or fnmatch.fnmatchcase(c.name, args.case))]
+    declaring = [n for n in selected if set(WEB_TOOLS) <= set(allowed_tools(REPO, n))]
+    if declaring and len(declaring) < len(selected):
+        others = [n for n in selected if n not in declaring]
+        out("run: cases %s declare WebSearch and WebFetch and cases %s do not; run them separately with --case"
+            % (", ".join(sorted(declaring)), ", ".join(sorted(others))))
+        return None
+    return WEB_TOOLS if declaring else ()
 
 
 def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collect, now=None, out_dir=None,
@@ -169,6 +186,9 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     warn = warn or (lambda line: print(line, file=sys.stderr))
     if not (args.max_cost_usd and args.max_cost_usd > 0):
         out("run: refusing to start without --max-cost-usd > 0")
+        return 2
+    extra_tools = web_tools_grant(args, out)
+    if extra_tools is None:
         return 2
     tool_dir = Path(args.tool_dir)
     out_dir = Path(out_dir) if out_dir else REPO / "evaluation" / "out"
@@ -180,7 +200,8 @@ def run_suite(args, run=subprocess.run, out=print, collect_fn=collect_mod.collec
     # Hash the inputs before the run starts, so an edit made while it runs is not credited to it.
     snapshot = hash_inputs(REPO, [c.name for c in CASES])
     cmd = build_eval_command(REPO, os.path.relpath(str(suite), str(REPO)), run_dir, args.runs, args.model,
-                             args.judge_model, args.concurrency, args.max_cost_usd, args.case)
+                             args.judge_model, args.concurrency, args.max_cost_usd, args.case,
+                             extra_tools)
     env = dict(os.environ)
     env["PATH"] = str(tool_dir / "jdk" / "bin") + os.pathsep + env.get("PATH", "")
     env["JAVA_HOME"] = str(tool_dir / "jdk")

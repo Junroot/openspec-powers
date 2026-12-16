@@ -23,10 +23,12 @@ LABELS = {
         "pass": "pass", "fail": "fail", "n/a": "n/a", "partial_status": "partial",
         "e1-effect": "E1 effect (e1-design)", "e1-fidelity": "E1 fidelity (e1-impl)", "token-cap": "Token cap",
         "e3-effect": "E3 effect (e3-design)", "e4-boundary": "E4 boundary (e4-design)",
-        "e1-review-effect": "E1 review effect (e1-review)",
+        "e1-review-effect": "E1 review effect (e1-review)", "e5-effect": "E5 effect (e5-design)",
+        "research": "research", "research_mean": "research chars mean", "research_max": "research chars max",
+        "notes_read": "notes read",
         "plugin_arm": "Plugin arm", "skill_fired": "entry skill fired", "full": "full path", "light": "light path",
         "none": "no path", "approved_tasks": "approved with tasks", "bypass": "bypass",
-        "found_by": "gap found by author/review/later/missed",
+        "found_by": "gap found by prior-art/author/review/later/missed",
         "e2-reuse-effect": "E2 reuse effect (e2-impl-java)", "e2-kotlin-no-regression": "No regression (e2-impl-kotlin)",
         "e3-impl-no-regression": "No regression (e3-impl)",
         "mixed_claude": "Claude Code differs across runs (%s); the runs are compared anyway, as decided when this record was written.",
@@ -43,10 +45,12 @@ LABELS = {
         "pass": "통과", "fail": "실패", "n/a": "해당 없음", "partial_status": "부분",
         "e1-effect": "E1 효과 (e1-design)", "e1-fidelity": "E1 충실도 (e1-impl)", "token-cap": "토큰 상한",
         "e3-effect": "E3 효과 (e3-design)", "e4-boundary": "E4 경계 (e4-design)",
-        "e1-review-effect": "E1 리뷰 효과 (e1-review)",
+        "e1-review-effect": "E1 리뷰 효과 (e1-review)", "e5-effect": "E5 효과 (e5-design)",
+        "research": "조사", "research_mean": "조사 글자 수 평균", "research_max": "조사 글자 수 최대",
+        "notes_read": "노트 읽기",
         "plugin_arm": "플러그인 갈래", "skill_fired": "진입 스킬 발동", "full": "전체 경로", "light": "가벼운 경로",
         "none": "경로 없음", "approved_tasks": "승인 후 tasks", "bypass": "우회",
-        "found_by": "빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음",
+        "found_by": "빈 곳을 찾은 쪽 사전 조사/작성자/리뷰/이후/못 찾음",
         "e2-reuse-effect": "E2 재사용 효과 (e2-impl-java)", "e2-kotlin-no-regression": "퇴행 없음 (e2-impl-kotlin)",
         "e3-impl-no-regression": "퇴행 없음 (e3-impl)",
         "mixed_claude": "실행마다 Claude Code 버전이 다릅니다(%s). 이 기록을 쓸 때 정한 대로 그대로 비교합니다.",
@@ -224,6 +228,7 @@ def _verdicts(summary: Dict[str, Dict[str, CaseStats]], partial: bool) -> List[V
         _catch_verdict("e2-kotlin-no-regression", summary, "e2-impl-kotlin", partial, True, "fidelity"),
         _catch_verdict("e3-impl-no-regression", summary, "e3-impl", partial, True, "fidelity"),
         _catch_verdict("e3-effect", summary, "e3-design", partial, False, "effect"),
+        _catch_verdict("e5-effect", summary, "e5-design", partial, False, "effect"),
         _threshold_verdict("e4-boundary", summary, "e4-design", partial),
     ]
     for case in _ordered(summary):
@@ -339,13 +344,15 @@ def _plugin_section(labels, records: Sequence[dict]) -> List[str]:
     if not by_case:
         return []
     heads = [labels["case"], labels["skill_fired"], labels["full"], labels["light"], labels["none"],
-             labels["approved_tasks"], labels["bypass"], labels["found_by"]]
+             labels["approved_tasks"], labels["bypass"], labels["found_by"],
+             labels["research"], labels["research_mean"], labels["research_max"], labels["notes_read"]]
     out = ["", "## " + labels["plugin_arm"], "", "| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for case in _ordered(by_case):
         rs = by_case[case]
         fired = sum(1 for r in rs if ENTRY_SKILL in (r.get("skills") or []))
         counts = [sum(1 for r in rs if r.get("path") == p) for p in ("full", "light", None)]
-        cells = [case, "%d/%d" % (fired, len(rs))] + [str(c) for c in counts] + _review_cells(case, rs)
+        cells = ([case, "%d/%d" % (fired, len(rs))] + [str(c) for c in counts] + _review_cells(case, rs)
+                 + _research_cells(case, rs))
         out.append("| " + " | ".join(cells) + " |")
     return out
 
@@ -368,8 +375,24 @@ def _review_cells(case: str, rs: Sequence[dict]) -> List[str]:
     if spec is None or not spec.review_pattern or not found:
         found_by = "-"
     else:
-        found_by = "/".join(str(found.count(who)) for who in ("author", "review", "later", "missed"))
+        found_by = "/".join(str(found.count(who)) for who in ("prior-art", "author", "review", "later", "missed"))
     return [approved, bypass, found_by]
+
+
+def _research_cells(case: str, rs: Sequence[dict]) -> List[str]:
+    """Runs with a research call, mean and largest research reply, and main-agent note reads; `-` where the case
+    is not a full-path design case or the records predate these keys."""
+    try:
+        spec = case_by_name(case)
+    except KeyError:
+        spec = None
+    with_keys = [r for r in rs if "research_calls" in r]
+    if spec is None or spec.stage != "design" or spec.path_class != "full" or not with_keys:
+        return ["-"] * 4
+    sizes = [r["research_chars"] for r in with_keys if r.get("research_chars") is not None]
+    return ["%d/%d" % (sum(1 for r in with_keys if r.get("research_calls")), len(with_keys)),
+            "%.0f" % (sum(sizes) / len(sizes)) if sizes else "-", str(max(sizes)) if sizes else "-",
+            str(sum(r.get("notes_read") or 0 for r in with_keys))]
 
 
 def _impl_section(labels, records: Sequence[dict]) -> List[str]:

@@ -10,7 +10,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from osp.cli import main
-from osp.state import approval_path, read_current
+from osp.state import approval_path, read_current, research_path
+from tests.helpers import write_research_note
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VALID_DESIGN = Path(__file__).parent / "fixtures" / "design" / "valid.md"
@@ -59,6 +60,7 @@ class CliTest(unittest.TestCase):
         code, out = call("approval-status", self.change)
         self.assertEqual((code, out.split("\n")[0]), (1, "missing"))
         self.review("Verdict: pass", new=True)
+        write_research_note(self.change)
         self.assertEqual(call("approve", self.change)[0], 0)
         code, out = call("approval-status", self.change)
         self.assertEqual((code, out.split("\n")[0]), (0, "fresh"))
@@ -71,6 +73,7 @@ class CliTest(unittest.TestCase):
 
     def test_cli_approve_needs_a_passing_review(self):
         shutil.copy(VALID_DESIGN, self.change / "design.md")
+        write_research_note(self.change)
         code, _, err = call_err("approve", self.change)
         self.assertEqual(code, 1)
         self.assertIn("no design review found; run review-start and the review first", err)
@@ -87,6 +90,7 @@ class CliTest(unittest.TestCase):
 
     def test_approve_refuses_when_the_design_changed_after_the_review(self):
         shutil.copy(VALID_DESIGN, self.change / "design.md")
+        write_research_note(self.change)
         self.review("Verdict: pass", new=True)
         with open(self.change / "design.md", "a", encoding="utf-8") as f:
             f.write("\nEdited after the review.\n")
@@ -94,6 +98,34 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("design.md or specs changed after review round 1; review again", err)
         self.assertFalse(approval_path(self.root, "add-cache").exists())
+
+    def test_research_start_prints_path_then_exists(self):
+        code, out = call("research-start", self.change)
+        self.assertEqual((code, out.strip()), (0, str(research_path(self.root, "add-cache"))))
+        code, out = call("research-start", self.change)
+        self.assertEqual((code, out.split("\n")[1]), (0, "exists"))
+        code, out = call("research-start", self.change, "--new")
+        self.assertEqual((code, len(out.strip().split("\n"))), (0, 1))
+
+    def test_research_start_outside_changes_dir_exits_2(self):
+        self.assertEqual(call("research-start", self.root)[0], 2)
+
+    def test_research_summary_exit_codes(self):
+        code, _, err = call_err("research-summary", self.change)
+        self.assertEqual(code, 1)
+        self.assertIn("no research summary for add-cache; run research-start and the research step first", err)
+        write_research_note(self.change)
+        self.assertEqual(call("research-summary", self.change), (0, "None found: test.\n"))
+
+    def test_approve_needs_a_research_summary(self):
+        shutil.copy(VALID_DESIGN, self.change / "design.md")
+        self.review("Verdict: pass", new=True)
+        code, _, err = call_err("approve", self.change)
+        self.assertEqual(code, 1)
+        self.assertIn("no prior-art research summary for add-cache; run research-start and the research step "
+                      "(full-path.md step 3) first", err)
+        write_research_note(self.change)
+        self.assertEqual(call("approve", self.change)[0], 0)
 
     def test_cli_review_start_prints_the_round_path(self):
         shutil.copy(VALID_DESIGN, self.change / "design.md")

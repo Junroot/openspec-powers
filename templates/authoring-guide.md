@@ -54,6 +54,17 @@ Sections:
   new code, as a table with the header
   `| Existing code | How it is reused |`. If there are none, write a
   line starting `None found:` followed by what you searched.
+- **Prior Art** (REQUIRED): one row per pitfall in step 3's research
+  table, as a table with the header
+  `| Source | Practice | Pitfall | Handled by |`. Source is the URL, or
+  `unverified`. Handled by ties the pitfall to this design: a comma list
+  of `D<n>`, `RF<n>` and `Risk` (`Risk` needs an entry under
+  Risks / Trade-offs), or a whole cell `N/A: <reason>`; the reason may
+  hold commas. Every id must exist in this design.md. A practice the
+  design keeps is cited by the decision that adopts it; one it rejects
+  goes under that decision's rejected alternatives, and the row cites
+  that decision. If the research found nothing, write a line starting
+  `None found:` followed by what was searched.
 - **Risks / Trade-offs**: `[Risk] → Mitigation`.
 - **Review Focus** (REQUIRED): up to five inputs or failure modes the
   specs imply but no scenario covers, most likely to bite first, one

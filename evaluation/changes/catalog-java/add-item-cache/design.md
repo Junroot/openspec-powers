@@ -41,6 +41,10 @@ How found: listed `@GetMapping`, `@PutMapping`, `@KafkaListener` and `@Scheduled
 
 None found: searched for existing cache usage and helpers (`grep -rn "Cache\|@Cacheable" src/main`).
 
+## Prior Art
+
+None found: this change was seeded for evaluation without a prior-art search.
+
 ## Risks / Trade-offs
 
 - [A read lands between the write and the eviction] → eviction runs right after the method returns, so the window is short and the next read reloads the item.

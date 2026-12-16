@@ -18,7 +18,7 @@ Run `python3 "<plugin root>/scripts/osp_cli.py" current`.
   as `SKILL.md` "Choose the path" says, and run `$P set-current <name> --path full|light`. Light:
   follow `implement-light.md`. Full, and `approval-status` does not print `fresh`: say "This change
   has not been through the design review, so the impact map and the review come first", then
-  follow `full-path.md` from step 3 through step 7, keeping what the proposal, specs and design
+  follow `full-path.md` from step 3 through step 8, keeping what the proposal, specs and design
   already say. The user can say "light", or run `clear-current`, to go on without the gate.
 
 ## 2. Start
@@ -27,7 +27,7 @@ In one Bash call, run `$P approval-status <change dir>`, `$P check-tasks <change
 `openspec instructions apply --change <name> --json`, `$P verification-start <change dir>` and
 `cat <change dir>/verification.md`, and read proposal.md, the specs, design.md and tasks.md.
 
-- `approval-status` must print `fresh`; otherwise go back to `full-path.md` steps 4 to 6. Fix tasks.md
+- `approval-status` must print `fresh`; otherwise go back to `full-path.md` steps 5 to 7. Fix tasks.md
   until `check-tasks` passes.
 - From the apply output: `state` is `blocked`: show its message and stop. `lifecycleError` is set:
   report it and stop before any edit. `lifecycle.before` is set: handle it as `lifecycle.handling`
@@ -80,7 +80,7 @@ stale, and the hook then blocks source edits.
 
 When a task cannot be built as the design says (a decision relies on code that is not there) and
 going on would mean changing a decision, stop and report. If the user changes the design, go
-through `full-path.md` steps 4 to 6 again. A weakness the final review finds in code that does build
+through `full-path.md` steps 5 to 7 again. A weakness the final review finds in code that does build
 is handled in step 8, not here.
 
 ## 8. Final review
@@ -100,7 +100,7 @@ is handled in step 8, not here.
      that shows it, run it with `--expect fail`, fix, and run it with `--expect pass`. Handling:
      `fixed: <test>`.
    - Right, but only a changed decision or accepted risk fixes it: ask the user. If they change the
-     design, edit design.md and go through `full-path.md` steps 4 to 6 again. If no answers will
+     design, edit design.md and go through `full-path.md` steps 5 to 7 again. If no answers will
      come, leave the design as it is: write `Open: needs a design change` with the reviewer's
      argument, add the finding under `Deferred`, and go on.
    - Wrong: write `rebutted:` with the evidence (the code location and what it shows).
