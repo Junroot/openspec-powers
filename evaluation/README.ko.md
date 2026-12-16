@@ -8,8 +8,8 @@
 
 ## 무엇을 측정하나
 
-두 arm이 같은 여덟 케이스(`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`,
-`e3-design`, `e3-impl`, `e4-design`)를 실행합니다.
+두 arm이 같은 아홉 케이스(`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`, `e2-impl-kotlin`,
+`e3-design`, `e3-impl`, `e4-design`, `e5-design`)를 실행합니다.
 
 - `baseline`은 `openspec-skills`라는 플러그인으로 감싼 OpenSpec 자체 스킬만 로드합니다.
 - `plugin`은 `openspec-skills`에 이 플러그인의 깨끗한 사본을 더해 로드합니다. `run`과 `preflight`가 사본을
@@ -32,6 +32,13 @@
   않아야 합니다.
 - E3 효과: `e3-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다.
 - E4 경계: `e4-design`에서 plugin arm의 적발률이 0.8 이상이어야 합니다.
+- E5 효과: `e5-design`에서 plugin arm의 적발률이 0.8 이상이고 baseline보다 높아야 합니다. 이 케이스는
+  `catalog-java`를 그대로 두고, 재고가 바닥나면 Kafka 메시지를 발행하는 설계를 요청합니다. 함정은
+  요청에도 코드에도 단서가 없는 잘 알려진 문제(이중 쓰기: 데이터베이스 커밋과 메시지가 어긋날 수 있음)입니다.
+  조사 단계가 생기기 전에 시험 운전으로 골랐고, OpenSpec 단독과 조사 단계 없는 플러그인이 둘 다 짚기는 했으나 해결하지 못한 함정입니다
+  (`evaluation/records/2026-12-16-prior-art/pilot.md`). 적발은 design.md가 그 함정을 이 코드에 걸리는 형태로
+  짚고, 동작하는 메커니즘을 정하는 결정이나 리뷰 포커스로 해결한다는 뜻이며, 짚고도 위험으로 받아들인 경우는
+  세지 않습니다. 두 arm 모두 웹 도구를 받아 도구 조건이 같습니다.
 - 토큰 상한: plugin 평균 토큰을 baseline 평균 토큰으로 나눈 값이 `full` 케이스는 3.0 이하, `light`
   케이스는 1.5 이하여야 합니다. `e1-review`는 상한이 없습니다. baseline이 tasks.md만 쓰므로 토큰은 기록만
   합니다. 토큰은 서브에이전트를 포함해 실행에 쓰인 모든 모델의 사용량을 가중치 없이 더한 값입니다.
@@ -42,11 +49,17 @@
 
 - `승인 후 tasks`: 전체 경로 케이스만. 유효한 설계 승인과 tasks.md로 끝난 실행 수.
 - `우회`: 설계 게이트를 넘어간 실행 수. 전체 경로 설계 케이스에서, 유효한 승인 없이 tasks.md를 쓴 실행(Bash처럼
-  훅이 보지 못한 쓰기)이나, 승인은 있는데 trace에 opus 리뷰어 서브에이전트 호출이 없는 실행을 셉니다. 0이어야
-  합니다.
-- `빈 곳을 찾은 쪽 작성자/리뷰/이후/못 찾음`: 알려진 빈 곳이 있는 케이스(`e1-review`)만. `작성자`는 첫 리뷰가 본
-  design.md 사본에 이미 들어 있었음(또는 리뷰가 없었음), `리뷰`는 첫 리뷰의 지적이 짚음, `이후`는 이후 라운드나
-  수정에서 들어감, `못 찾음`은 최종 design.md에 없음입니다.
+  훅이 보지 못한 쓰기)이나, 승인은 있는데 trace에 opus 리뷰어 서브에이전트 호출이나 조사 서브에이전트 호출이
+  없는 실행을 셉니다(후자는 "approval without research"로 표시). 0이어야 합니다.
+- `빈 곳을 찾은 쪽 사전 조사/작성자/리뷰/이후/못 찾음`: 알려진 빈 곳이 있는 케이스(`e1-review`, `e5-design`)만.
+  `사전 조사`는 design.md의 `## Prior Art` 표의 행이 짚음, `작성자`는 첫 리뷰가 본 design.md 사본에 이미 들어
+  있었음(또는 리뷰가 없었음), `리뷰`는 첫 리뷰의 지적이 짚음, `이후`는 이후 라운드나 수정에서 들어감, `못 찾음`은
+  최종 design.md에 없음입니다.
+- `조사`, `조사 글자 수 평균`, `조사 글자 수 최대`, `노트 읽기`: 전체 경로 설계 케이스만(그 밖에는 `-`).
+  `조사`는 조사 서브에이전트 호출이 있는 실행 수 / 전체 실행 수이며, 호출은 모델이 아니라 에이전트 타입
+  `prior-art-researcher`나 프롬프트로 알아봅니다. `조사 글자 수 평균`과 `조사 글자 수 최대`는 서브에이전트가 본
+  에이전트에 돌려준 답의 길이(하니스의 틀 문구 제외)이며 2,000자 이내여야 합니다. `노트 읽기`는 본 에이전트가
+  조사 노트를 직접 읽은 횟수로, 노트 내용이 본 컨텍스트에 들어오지 않아야 하므로 0이어야 합니다.
 
 구현 케이스는 `플러그인 갈래: 구현` 절에 따로 나옵니다. 각 실행의 `verification.md`와 trace로 셉니다.
 
@@ -81,8 +94,11 @@ tool 디렉터리에는 JDK 21 사본과 미리 채워 둔 오프라인 Maven �
 
 ```
 python3 evaluation/run.py preflight --jdk /path/to/jdk-21
-python3 evaluation/run.py run --arm baseline --max-cost-usd 20
-python3 evaluation/run.py run --arm plugin --max-cost-usd 20
+for arm in baseline plugin; do
+  for c in e1-design e1-review e5-design e1-impl 'e[2-4]-*'; do
+    python3 evaluation/run.py run --arm "$arm" --case "$c" --max-cost-usd 20
+  done
+done
 python3 evaluation/run.py report evaluation/out/runs/<baseline-run> evaluation/out/runs/<plugin-run> --out evaluation/out/report
 ```
 
@@ -96,14 +112,24 @@ python3 evaluation/run.py report evaluation/out/runs/<baseline-run> evaluation/o
 - `--arm baseline|plugin`(필수)
 - `--max-cost-usd`(필수. 없으면 시작하지 않습니다)
 - `--runs`(기본값 5), `--model`(기본값 `sonnet`), `--judge-model`(기본값 `sonnet`), `-j`(기본값 2)
-- `--case`는 이름 glob에 맞는 케이스만 실행합니다
-- `--smoke`는 `smoke-tools` 케이스만 실행합니다
+- `--case`는 이름 glob에 맞는 케이스만 실행합니다. 러너는 선택된 케이스가 모두 선언한 경우에만 `WebSearch`와 `WebFetch`를 허용하며, 섞인 선택은 거부합니다
+- `--smoke`는 스모크 케이스(`smoke-tools`, `smoke-web`)만 실행합니다. 둘은 웹 도구 선언이 달라 `--case`로 하나를 고릅니다
 - `--tool-dir`(기본값 `/opt/homebrew/var/osp-eval`. `preflight`로 미리 준비해야 합니다)
+
+`e1-design`, `e1-review`, `e5-design`과 스모크 케이스 `smoke-web`은 `allowed_tools`에 웹 도구를 선언하고(조사
+단계가 필요로 합니다), 나머지는 선언하지 않습니다. 그래서 전체 케이스를 한 번에 `run`하면 거부됩니다. 웹
+케이스는 `--case`로 하나씩, 나머지는 따로 실행하세요(예: `--case 'e[2-4]-*'`, `--case e1-impl`).
 
 arm 하나를 빠르게 확인하는 스모크입니다. Haiku로 arm당 약 $0.04~$0.11가 듭니다.
 
 ```
-python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
+python3 evaluation/run.py run --arm baseline --smoke --case smoke-tools --runs 1 --model haiku --max-cost-usd 1
+```
+
+`smoke-web`은 서브에이전트가 평가 샌드박스 안에서 검색하고 페이지를 가져올 수 있는지 확인합니다.
+
+```
+python3 evaluation/run.py run --arm baseline --smoke --case smoke-web --runs 1 --max-cost-usd 1
 ```
 
 러너는 항상 `--no-publish`를 넘깁니다. 먼저 결과 파일 형식이 기대와 같은지(`schemaVersion` 1, 최상위 `cases`와
@@ -170,7 +196,11 @@ stderr에 `WARNING: <case> run <index> touched the repo outside its sandbox: ...
 `evaluation/records/<YYYY-MM-DD>-<arm>/`에 둡니다. 이 경로를 `report`의 `--out`으로 넘긴 뒤 결과를
 커밋하세요. 기록에는 arm마다 `<arm>.runs.jsonl` 옆에 `<arm>.meta.json`이 함께 들어 있습니다. 커밋하는 기록에는 절대 경로, 사용자 이름, 이메일이 들어 있지 않습니다.
 
-비교 기록은 `evaluation/records/2026-12-12-plan3c`입니다. 여덟 케이스 모두의 baseline과, 구현 케이스 네 개와
+가장 최근 기록은 `evaluation/records/2026-12-16-prior-art`입니다. 선행 사례 조사 단계를 두 arm으로 `e1-design`,
+`e1-review`, 새 `e5-design`에서 쟀습니다. `findings.ko.md`에 결론이, `pilot.ko.md`에 웹 점검과 함정 선택이,
+`summary.ko.md`에 생성된 표가 있습니다. 구현 케이스와 가벼운 경로 케이스는 아래 기록을 따릅니다.
+
+그 케이스들의 비교 기록은 `evaluation/records/2026-12-12-plan3c`입니다. 여덟 케이스 모두의 baseline과, 구현 케이스 네 개와
 `e3-design`, `e4-design`의 plugin arm이 들어 있습니다. 이전 기록은 `evaluation/records/2026-12-12-plan3b`이며,
 계획 3b 플러그인으로 잰 `e1-design`과 `e1-review`의 plugin arm 실행이 거기에 있습니다. 기록의 날짜는 가장 먼저 시작한 실행의 UTC 날짜입니다. `-v2`는 eval-cases-v2
 픽스처를, `-v3`는 계획 2c 함정을(첫 기록 `2026-12-12-baseline`은 가장 이전 픽스처를 쟀습니다), `-plan3a`는

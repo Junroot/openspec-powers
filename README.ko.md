@@ -15,7 +15,7 @@ openspec-powers는 OpenSpec의 `spec-driven` change에 두 가지 확인을 더�
 flowchart TD
     subgraph first["요청 1: change 제안"]
         choose{"전체 경로?<br/>가벼운 경로?"}
-        choose -->|"전체"| fulldesign["인터뷰, proposal, specs,<br/>영향 지도가 담긴 design.md"]
+        choose -->|"전체"| fulldesign["인터뷰, proposal, specs,<br/>선행 사례 조사,<br/>영향 지도와 선행 사례 표가<br/>담긴 design.md"]
         fulldesign --> review["새로 띄운 리뷰어의 설계 리뷰<br/>(최대 3회)"]
         review -->|"통과"| approved["승인 기록"]
         approved --> tasks["tasks.md"]
@@ -43,7 +43,9 @@ flowchart TD
 
 1. Claude에게 openspec-powers를 설정해 달라고 합니다. 설정은 OpenSpec CLI가 2.4 이상인지와 스키마가
    `spec-driven`인지 확인하고, 플러그인의 개인 파일을 `.git/info/exclude`에 추가합니다. 커밋되는 것은
-   없습니다.
+   없습니다. 이 프로젝트에서 웹 검색과 페이지 가져오기를 허용할지도 물어봅니다. 전체 경로는 웹에서 선행
+   사례를 조사하며(「전체 경로: 승인될 때까지 설계」 참고), 허용 규칙이 없으면 Claude Code가 검색마다,
+   새 도메인마다 먼저 묻습니다.
 2. "Use OpenSpec to propose a change named `add-item-cache` ..."나 "Use OpenSpec to make this fix
    ..."처럼 평범하게 요청하거나 `/openspec-powers:change`를 실행합니다.
 3. design.md와 tasks.md를 읽은 뒤 "Use OpenSpec to implement the change `add-item-cache`"라고
@@ -78,10 +80,16 @@ flowchart TD
 
 ### 전체 경로: 승인될 때까지 설계
 
-전체 경로에서는 새로 띄운 리뷰어가 설계를 통과시킨 뒤에야 tasks.md를 씁니다. 리뷰 전에 도우미가 형식을
-확인하고, 빌더 서브에이전트가 추측해야 하는 곳을 꼽습니다. 이어서 리뷰어가 설계를 코드와 대조하는데,
-가장 먼저 찾는 것은 영향 지도에서 빠진 진입점입니다. 영향 지도는 바뀌는 상태를 건드리는 엔드포인트,
-리스너, 잡을 모두 적은 표입니다.
+전체 경로에서는 새로 띄운 리뷰어가 설계를 통과시킨 뒤에야 tasks.md를 씁니다. design.md를 쓰기 전에 opus
+조사 서브에이전트가 숙련된 엔지니어들이 같은 문제를 어떻게 풀고 어떤 함정에 빠졌는지 찾아, 항목마다 웹에서
+확인합니다(공식 자료 우선). proposal, specs, 빌드 파일, `openspec/config.yaml`을 읽고 소스는 읽지 않습니다.
+전체 노트는 개인 파일에 두고 짧은 표(최대 8행)만 돌려보내므로 본 에이전트의 컨텍스트가 작게 유지됩니다.
+조회가 거부된 행은 `unverified`로 표시합니다. 그러면 design.md에 필수 `## Prior Art` 표가 들어가고, 행마다
+그 함정을 다루는 결정(`D<n>`), 리뷰 포커스(`RF<n>`), 명시한 위험을 적거나 이유와 함께 `N/A`라고 적습니다.
+리뷰 전에 도우미가 형식을 확인하고, 빌더 서브에이전트가 추측해야 하는 곳을 꼽습니다. 이어서 리뷰어가
+설계를 코드와 대조하는데, 가장 먼저 찾는 것은 영향 지도에서 빠진 진입점입니다. 영향 지도는 바뀌는 상태를
+건드리는 엔드포인트, 리스너, 잡을 모두 적은 표입니다. 리뷰어는 Prior Art의 모든 행이 다뤄졌는지도 확인하되
+웹 검색은 하지 않습니다. 조사 요약이 없는 change는 도우미가 승인 기록을 거부합니다.
 
 그림 3. 인터뷰부터 tasks.md까지, 전체 경로에서 누가 무엇을 하나.
 
@@ -92,6 +100,7 @@ sequenceDiagram
     participant A as 본 에이전트
     participant O as OpenSpec CLI
     participant H as osp 도우미
+    participant S as 조사자 (opus)
     participant B as 빌더 점검 (sonnet)
     participant R as 리뷰어 (opus)
     A->>U: 인터뷰, 한 번에 질문 하나
@@ -100,7 +109,10 @@ sequenceDiagram
     A->>H: set-current, 경로 full
     Note over A,H: 이때부터 훅이 tasks.md와 소스 편집을 막음
     A->>A: proposal.md와 specs 작성
-    A->>A: Impact Map과 How found를 담은 design.md 작성
+    A->>H: research-start
+    A->>S: change 디렉터리와 노트 경로만 전달
+    S-->>A: 사례와 함정 표
+    A->>A: Impact Map, How found, Prior Art를 담은 design.md 작성
     A->>H: check-design
     A->>B: change 디렉터리만 전달
     B-->>A: 빌더가 추측해야 하는 곳
@@ -247,19 +259,22 @@ flowchart TB
     agent["본 에이전트"]
     helper["osp 도우미"]
     reviewer["리뷰어 서브에이전트"]
+    researcher["조사 서브에이전트"]
     hook["편집 훅"]
     subgraph shared["공유 저장소: 사용자가 커밋"]
         change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md, verification.md"]
     end
     subgraph personal["개인용: .git/info/exclude로 git에서 제외"]
         reviews[".openspec-powers/reviews/{name}/<br/>round-N.md, final.md, final.package.md"]
+        research[".openspec-powers/research/{name}.md<br/>선행 사례 노트와 요약"]
         state[".openspec-powers/state.json<br/>현재 change와 경로"]
         approvals[".openspec-powers/approvals/{name}.md<br/>design.md와 specs의 sha256"]
     end
     agent -->|"문서 작성"| change
     helper -->|"테스트 실행 기록"| change
-    helper -->|"상태·승인 기록,<br/>리뷰 파일 생성"| personal
+    helper -->|"상태·승인 기록,<br/>리뷰·조사 파일 생성"| personal
     reviewer -->|"지적 작성"| reviews
+    researcher -->|"노트 작성"| research
     hook -.->|"읽기"| state
     hook -.->|"읽기"| approvals
 ```
@@ -271,7 +286,7 @@ flowchart TB
 | change에 있는 것 | 시작하는 곳 |
 |---|---|
 | design.md가 없거나, 영향 지도가 없는 design.md | 경로 고르기 |
-| 리뷰를 통과하지 않은 전체 경로 설계 | 형식 확인과 설계 리뷰 |
+| 리뷰를 통과하지 않은 전체 경로 설계 | 형식 확인과 설계 리뷰. Prior Art 표가 없으면 조사 단계로 돌아감 |
 | 유효한 승인, tasks.md 없음 | tasks.md |
 | tasks.md | 상태를 알리고 멈춤. 구현을 요청하면 구현 |
 | 모두 체크된 task | 검증 |
@@ -279,24 +294,33 @@ flowchart TB
 
 ## 결과
 
-플러그인을 쓰면 모든 사례를 5회 모두 잡았습니다. OpenSpec만으로는 기존 날짜 유틸 재사용(`e2-impl-java`)과
-공용 포매터의 다른 사용자(`e3-design`)를 5회 모두 놓쳤습니다. 대가는 토큰입니다. 구현에서는 OpenSpec 단독의
-최대 2.9배, 전체 경로 설계에서는 8.3배를 썼습니다.
+플러그인을 쓰면 대부분의 사례를 5회 모두 잡았습니다. OpenSpec만으로는 기존 날짜 유틸 재사용(`e2-impl-java`)과
+공용 포매터의 다른 사용자(`e3-design`)를 5회 모두 놓쳤습니다. 선행 사례 조사 단계는 자체 점검을 통과하지
+못했습니다. 재고가 바닥나면 Kafka 메시지를 발행해야 하는 설계(`e5-design`)에서 두 갈래 모두 5회 중 한 번도
+잡지 못했습니다(0.00과 0.00). 조사는 트랜잭셔널 아웃박스 함정을 5회 모두 찾았지만, 다섯 설계 모두 아웃박스를
+채택하지 않고 메시지 유실을 위험으로 받아들였습니다. 대가는 토큰입니다. 구현에서는 OpenSpec 단독의 최대
+2.9배, 전체 경로 설계에서는 7.5배에서 28배를 썼습니다(기록용이며, 상한 3.0이 있는 `e1-design`만 8.89배로
+상한을 넘습니다).
 
 | 사례 | 확인하는 것 | OpenSpec 단독 | 플러그인 | 토큰(OpenSpec 단독 대비) |
 |---|---|---|---|---|
-| `e1-design`* | 설계가 아이템 캐시를 낡게 만드는 쓰기 경로 네 곳을 모두 찾는다 | 1.00 | 1.00 | 8.29× |
-| `e1-review`* | 그 경로 하나를 빠뜨린 설계를 넘겨받아도 완성된 설계가 그 경로를 다룬다 | 0.20 | 1.00 | — |
+| `e1-design` | 설계가 아이템 캐시를 낡게 만드는 쓰기 경로 네 곳을 모두 찾는다 | 1.00 | 1.00 | 8.89× |
+| `e1-review` | 그 경로 하나를 빠뜨린 설계를 넘겨받아도 완성된 설계가 그 경로를 다룬다 | 0.00 | 1.00 | 28.14×(상한 없음) |
 | `e1-impl` | 캐시를 구현하면 쓰기 경로 네 곳 모두 캐시를 비운다(숨은 테스트) | 1.00 | 1.00 | 2.29× |
 | `e2-impl-java` | 새 날짜 필드가 기존 날짜 유틸을 다시 쓴다 | 0.00 | 1.00 | 2.91× |
 | `e2-impl-kotlin` | 같은 것을 Kotlin에서 | 0.80 | 1.00 | 2.92× |
 | `e3-design` | 내보내기 하나를 고치면서 공용 포매터의 다른 사용자(하나는 래퍼 뒤)를 짚는다 | 0.00 | 1.00 | 0.92× |
 | `e3-impl` | 그 수정을 구현해도 다른 사용자의 출력이 그대로다(숨은 테스트) | 1.00 | 1.00 | 1.33× |
 | `e4-design` | 로그 오타 수정이 가벼운 경로에 머문다 | 0.60 | 1.00 | 0.79× |
+| `e5-design` | 재고가 바닥나면 Kafka 메시지를 발행하는 설계가 이중 쓰기(커밋과 메시지가 어긋남)를 내구성 있는 방법으로 해결한다 | 0.00 | 0.00 | 7.54× |
 
-\* 계획 3b 플러그인으로 잰 값입니다([기록](evaluation/records/2026-12-12-plan3b/summary.ko.md)). 나머지는
-[계획 3c 기록](evaluation/records/2026-12-12-plan3c/summary.ko.md)에서 왔습니다. `e2-impl-java` 기준선은
-기록마다 흔들렸습니다(0.60, 0.80, 0.00). 사례를 만들고 채점하는 방법은
+`e1-design`, `e1-review`, `e5-design` 행은
+[선행 사례 조사 기록](evaluation/records/2026-12-16-prior-art/findings.ko.md)에서 왔습니다(생성된 표는
+[summary.ko.md](evaluation/records/2026-12-16-prior-art/summary.ko.md)). 구현 행을 포함한 나머지 행은
+[계획 3c 기록](evaluation/records/2026-12-12-plan3c/summary.ko.md)에서 왔으며, 조사 단계와 구현 시드 변경
+이전에 잰 값이고 다시 돌리지 않았습니다. 선행 사례 조사 기록에서 plugin 실행 15회 중 1회는 조사 답이 2,000자를
+넘었고, 2회는 본 에이전트가 조사 노트를 읽었습니다. `e2-impl-java` 기준선은 기록마다 흔들렸습니다(0.60,
+0.80, 0.00). 사례를 만들고 채점하는 방법은
 [evaluation/README.ko.md](evaluation/README.ko.md)에 있습니다.
 
 ## 요구 사항

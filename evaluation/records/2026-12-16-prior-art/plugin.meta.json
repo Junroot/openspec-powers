@@ -1,0 +1,40 @@
+{
+  "arm": "plugin",
+  "model": "sonnet",
+  "judge_model": "sonnet",
+  "runs": 5,
+  "claude_version": "2.1.345",
+  "openspec_version": "2.4.0",
+  "started": "2026-12-16T05:36:42.115Z",
+  "partial": false,
+  "cost_usd": 32.664788,
+  "inputs": {
+    "e5-design": "071f651587833a3a",
+    "e1-design": "46f9bbaca65275f7",
+    "e1-review": "977d7b1dcfd8efa0",
+    "plugin": "1c9e86f40ffcdea0"
+  },
+  "parts": [
+    {
+      "started": "2026-12-16T05:36:42.115Z",
+      "cost_usd": 8.435758500000002,
+      "cases": [
+        "e5-design"
+      ]
+    },
+    {
+      "started": "2026-12-16T05:57:13.739Z",
+      "cost_usd": 11.9745111,
+      "cases": [
+        "e1-design"
+      ]
+    },
+    {
+      "started": "2026-12-16T06:25:42.119Z",
+      "cost_usd": 12.2545188,
+      "cases": [
+        "e1-review"
+      ]
+    }
+  ]
+}

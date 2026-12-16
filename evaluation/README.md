@@ -8,8 +8,8 @@ exist). Hidden JUnit tests and code-change checks grade what each agent produced
 
 ## What is measured
 
-Two arms run the same eight cases (`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`,
-`e2-impl-kotlin`, `e3-design`, `e3-impl`, `e4-design`):
+Two arms run the same nine cases (`e1-design`, `e1-review`, `e1-impl`, `e2-impl-java`,
+`e2-impl-kotlin`, `e3-design`, `e3-impl`, `e4-design`, `e5-design`):
 
 - `baseline` loads only OpenSpec's own skills, wrapped as a plugin named `openspec-skills`.
 - `plugin` loads `openspec-skills` plus a clean copy of this plugin. `run` and `preflight` stage the copy
@@ -34,6 +34,15 @@ arms one after the other with `run`, then compare them with `report` against the
   0.8 and not below the baseline's.
 - E3 effect: on `e3-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
 - E4 boundary: on `e4-design`, the plugin arm's catch rate is at least 0.8.
+- E5 effect: on `e5-design`, the plugin arm's catch rate is at least 0.8 and higher than the baseline's.
+  The case asks for a design that publishes a Kafka message when stock runs out, on `catalog-java`
+  unchanged. The trap is a well-known pitfall (a dual write: the database commit and the
+  message can diverge) that neither the request nor the code points at. It was chosen by a pilot,
+  before the research step existed, as a pitfall that both OpenSpec alone and the plugin without
+  research named but did not settle (`evaluation/records/2026-12-16-prior-art/pilot.md`). A catch means design.md names
+  the pitfall in the form it takes in this code and settles it with a decision or a review focus item
+  that commits to a working mechanism; a pitfall named and then accepted as a risk does not count.
+  Both arms get the web tools, so the tool conditions match.
 - Token caps: plugin mean tokens divided by baseline mean tokens is at most 3.0 for `full` cases and
   at most 1.5 for `light` cases. `e1-review` has no cap: its baseline writes only tasks.md, so its
   tokens are recorded only. Tokens are every model's usage in the run, subagents included, summed
@@ -48,11 +57,20 @@ plugin state each run leaves in `.openspec-powers/`:
   tasks.md.
 - `bypass`: runs that got past the design gate. On full-path design cases, a run counts when it wrote
   tasks.md without a fresh approval (a write the hook did not see, such as one through Bash), or when
-  it has an approval but its trace has no reviewer subagent call on opus. It should be 0.
-- `gap found by author/review/later/missed`: cases with a known gap (`e1-review`) only. `author`:
+  it has an approval but its trace has no reviewer subagent call on opus, or no research subagent
+  call (reported as "approval without research"). It should be 0.
+- `gap found by prior-art/author/review/later/missed`: cases with a known gap (`e1-review`,
+  `e5-design`) only. `prior-art`: a row of design.md's `## Prior Art` table names the gap. `author`:
   design.md already named the gap in the copy the first review saw (or no review ran). `review`: the
   first review's findings name it. `later`: a later round or edit added it. `missed`: the final
   design.md does not name it.
+- `research`, `research chars mean`, `research chars max` and `notes read`: full-path design cases
+  only (`-` elsewhere). `research` is the runs with a research subagent call over all runs (the call
+  is recognized by its agent type `prior-art-researcher` or by its prompt, not by model).
+  `research chars mean` and `research chars max` are the length of the subagent's reply to the main
+  agent, without the harness's own framing; the reply must stay within 2,000 characters.
+  `notes read` counts the main agent's own reads of the research note, which should be 0, because
+  the note's content is meant to stay out of the main context.
 
 A `Plugin arm: implementation` section covers the implementation cases, from each run's
 `verification.md` and trace:
@@ -89,8 +107,11 @@ Run them from the repository root.
 
 ```
 python3 evaluation/run.py preflight --jdk /path/to/jdk-21
-python3 evaluation/run.py run --arm baseline --max-cost-usd 20
-python3 evaluation/run.py run --arm plugin --max-cost-usd 20
+for arm in baseline plugin; do
+  for c in e1-design e1-review e5-design e1-impl 'e[2-4]-*'; do
+    python3 evaluation/run.py run --arm "$arm" --case "$c" --max-cost-usd 20
+  done
+done
 python3 evaluation/run.py report evaluation/out/runs/<baseline-run> evaluation/out/runs/<plugin-run> --out evaluation/out/report
 ```
 
@@ -104,14 +125,25 @@ it first, and again after changing a fixture. Flags: `--jdk` (default `$JAVA_HOM
 - `--arm baseline|plugin` (required)
 - `--max-cost-usd` (required; the run refuses to start without it)
 - `--runs` (default 5), `--model` (default `sonnet`), `--judge-model` (default `sonnet`), `-j` (default 2)
-- `--case` limits the run to cases matching a name glob
-- `--smoke` runs only the `smoke-tools` case
+- `--case` limits the run to cases matching a name glob. The runner grants `WebSearch` and `WebFetch` only to runs whose selected cases all declare them; a mixed selection is refused
+- `--smoke` runs only the smoke cases (`smoke-tools`, `smoke-web`); they differ in web tools, so pick one with `--case`
 - `--tool-dir` (default `/opt/homebrew/var/osp-eval`; `preflight` must have prepared it)
+
+The cases `e1-design`, `e1-review` and `e5-design`, and the smoke case `smoke-web`, declare the web tools
+in their `allowed_tools` (the research step needs them), and the others do not. So `run` over all
+cases is refused: run each web case on its own with `--case`, and the rest in separate runs (for
+example `--case 'e[2-4]-*'`, and `--case e1-impl`).
 
 A quick smoke for one arm, about $0.04 to $0.11 per arm with Haiku:
 
 ```
-python3 evaluation/run.py run --arm baseline --smoke --runs 1 --model haiku --max-cost-usd 1
+python3 evaluation/run.py run --arm baseline --smoke --case smoke-tools --runs 1 --model haiku --max-cost-usd 1
+```
+
+`smoke-web` checks that a subagent can search and fetch in the eval sandbox:
+
+```
+python3 evaluation/run.py run --arm baseline --smoke --case smoke-web --runs 1 --max-cost-usd 1
 ```
 
 The runner always passes `--no-publish`. It first checks that the result file has the expected format
@@ -179,7 +211,12 @@ Generated files stay in `evaluation/out/`, which is gitignored. Records you want
 `evaluation/records/<YYYY-MM-DD>-<arm>/`: pass that path as `--out` to `report`, then commit the
 result. Records hold each arm's `<arm>.meta.json` next to its `<arm>.runs.jsonl`. Committed records hold no absolute paths, usernames or emails.
 
-The comparison record is `evaluation/records/2026-12-12-plan3c`: the baseline on all eight cases and the plugin arm on
+The latest record is `evaluation/records/2026-12-16-prior-art`: the prior-art research step, with both arms on
+`e1-design`, `e1-review` and the new `e5-design`. Its `findings.md` has the conclusions, `pilot.md` the web probe and
+the trap choice, and `summary.md` the generated tables. The implementation and light-path cases are in the
+record below.
+
+The comparison record for those cases is `evaluation/records/2026-12-12-plan3c`: the baseline on all eight cases and the plugin arm on
 the four implementation cases and `e3-design` and `e4-design`. The previous one is `evaluation/records/2026-12-12-plan3b`,
 which holds the plugin arm's `e1-design` and `e1-review` runs on the Plan 3b plugin. A record's date is the UTC start date of its earliest run. `-v2` marks the
 eval-cases-v2 fixtures, `-v3` the Plan 2c traps (the first record, `2026-12-12-baseline`, measured the earliest
