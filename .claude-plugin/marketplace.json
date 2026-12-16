@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "openspec-powers: OpenSpec spec-driven development with Superpowers-style discipline",
-    "version": "0.2.0-beta.1"
+    "version": "0.2.0-beta.2"
   },
   "plugins": [
     {

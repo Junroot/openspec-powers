@@ -7,7 +7,7 @@ openspec-powers는 OpenSpec의 `spec-driven` change에 두 가지 확인을 더�
 플러그인 도우미가 기록한 테스트 실행이 모든 task를 뒷받침해야 change를 완료로 보고합니다. 플러그인은
 개인용이라, 플러그인이 없는 팀원도 같은 change를 일반 OpenSpec으로 이어서 작업합니다.
 
-**상태:** beta (`0.2.0-beta.1`). 인터페이스와 파일 형식이 아직 바뀔 수 있습니다.
+**상태:** beta (`0.2.0-beta.2`). 인터페이스와 파일 형식이 아직 바뀔 수 있습니다.
 
 그림 1. change는 요청 두 번으로 진행되고, 첫 요청은 tasks.md에서 멈춥니다.
 

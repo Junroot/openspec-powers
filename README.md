@@ -7,7 +7,7 @@ A change that reaches beyond one place gets no code until a fresh reviewer passe
 change is reported done until test runs recorded by the plugin's helper back every task. The plugin
 is personal: teammates without it keep working on the same changes with plain OpenSpec.
 
-**Status:** beta (`0.2.0-beta.1`). Interfaces and file formats may still change.
+**Status:** beta (`0.2.0-beta.2`). Interfaces and file formats may still change.
 
 Figure 1. A change takes two requests, and the first one stops at tasks.md.
 
