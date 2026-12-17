@@ -36,8 +36,9 @@ Run commands from the project root (the directory that holds `openspec/`).
 4. **Project schema.** If `project_schema_ok` is false, tell the user that openspec-powers v1
    supports projects whose OpenSpec schema is `spec-driven`, and name the schema `doctor` found
    (`project_schema`, or none). Continue only if they still want to.
-5. **Keep plugin state out of git.** Run `exclude-state --root .`. It adds `.openspec-powers/` and
-   `.claude/settings.local.json` to the repository's personal `.git/info/exclude` and prints
+5. **Keep plugin state out of git.** Run `exclude-state --root .`. It adds `.openspec-powers/`,
+   `.claude/settings.local.json` and each change's `verification.md`
+   (`**/openspec/changes/**/verification.md`) to the repository's personal `.git/info/exclude` and prints
    `added`, `present`, `no-git`, or `failed`. On `no-git`, tell the user the state folder will
    appear as untracked files if the project later becomes a git repository. On `failed`, tell the
    user the exclude file could not be written and these files may show up in `git status`.

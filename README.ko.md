@@ -249,6 +249,8 @@ verification.md는 spec 시나리오, 영향 지도의 진입점(전체 경로) 
 ## 파일 위치
 
 change는 공유 저장소의 평범한 `spec-driven` change로 남고, 플러그인 자신의 상태는 내 컴퓨터에만 남습니다.
+verification.md도 change 디렉터리에 있지만 archive된 뒤까지 내 컴퓨터에만 남습니다. 제외되기 전에 이미
+커밋된 verification.md는 `git rm --cached`로 빼기 전까지 계속 추적됩니다.
 플러그인이 더하는 설계 섹션은 design.md의 평범한 섹션이라, 플러그인이 없는 팀원도 이 change를 읽고 이어서
 작업할 수 있으며 `validate`와 `archive`도 그대로 됩니다.
 
@@ -262,17 +264,19 @@ flowchart TB
     researcher["조사 서브에이전트"]
     hook["편집 훅"]
     subgraph shared["공유 저장소: 사용자가 커밋"]
-        change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md, verification.md"]
+        change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md"]
     end
     subgraph personal["개인용: .git/info/exclude로 git에서 제외"]
+        verification["openspec/changes/{name}/verification.md<br/>테스트 실행 기록과 증거"]
         reviews[".openspec-powers/reviews/{name}/<br/>round-N.md, final.md, final.package.md"]
         research[".openspec-powers/research/{name}.md<br/>선행 사례 노트와 요약"]
         state[".openspec-powers/state.json<br/>현재 change와 경로"]
         approvals[".openspec-powers/approvals/{name}.md<br/>design.md와 specs의 sha256"]
     end
     agent -->|"문서 작성"| change
-    helper -->|"테스트 실행 기록"| change
-    helper -->|"상태·승인 기록,<br/>리뷰·조사 파일 생성"| personal
+    agent -->|"증거 작성"| verification
+    helper -->|"테스트 실행 기록"| verification
+    helper -->|"상태·승인 기록,<br/>리뷰·조사·검증 파일 생성"| personal
     reviewer -->|"지적 작성"| reviews
     researcher -->|"노트 작성"| research
     hook -.->|"읽기"| state

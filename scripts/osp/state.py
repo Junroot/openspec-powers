@@ -1,4 +1,5 @@
-"""Personal plugin state under <project root>/.openspec-powers/: current change, reviews, approvals, git exclude."""
+"""Personal plugin state under <project root>/.openspec-powers/: current change, reviews, approvals, git exclude
+(which also keeps each change's verification.md out of git)."""
 
 import json
 import subprocess
@@ -12,9 +13,11 @@ APPROVALS_DIR = "approvals"
 REVIEWS_DIR = "reviews"
 RESEARCH_DIR = "research"
 EXCLUDE_LINE = ".openspec-powers/"
-# Personal files that must never reach the shared repository: plugin state, and the per-user
-# Claude Code settings the setup skill may write (Superpowers opt-out).
-EXCLUDE_LINES = (EXCLUDE_LINE, ".claude/settings.local.json")
+# Personal files that must never reach the shared repository: plugin state, the per-user
+# Claude Code settings the setup skill may write (Superpowers opt-out), and each change's
+# verification.md (test-run records), in any project folder and after archiving.
+VERIFICATION_EXCLUDE_LINE = "**/openspec/changes/**/verification.md"
+EXCLUDE_LINES = (EXCLUDE_LINE, ".claude/settings.local.json", VERIFICATION_EXCLUDE_LINE)
 PATHS = ("full", "light")
 
 

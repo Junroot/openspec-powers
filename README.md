@@ -255,7 +255,9 @@ path), and each decision to the test or code that shows it.
 ## Where files live
 
 Changes stay ordinary `spec-driven` changes in the shared repository, and the plugin's own state
-stays on your machine. The plugin's extra design sections are plain sections of design.md, so
+stays on your machine. verification.md sits in the change directory but stays on your machine too,
+archived changes included; one committed before it was excluded stays tracked until you run
+`git rm --cached` on it. The plugin's extra design sections are plain sections of design.md, so
 teammates without the plugin can read, continue, validate and archive the changes.
 
 Figure 8. What is shared, what is personal, and who writes each.
@@ -268,17 +270,19 @@ flowchart TB
     researcher["Researcher subagent"]
     hook["Edit hook"]
     subgraph shared["Shared repository: you commit it"]
-        change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md, verification.md"]
+        change["openspec/changes/{name}/<br/>proposal.md, specs/, design.md,<br/>tasks.md"]
     end
     subgraph personal["Personal: kept out of git by .git/info/exclude"]
+        verification["openspec/changes/{name}/verification.md<br/>test runs and evidence"]
         reviews[".openspec-powers/reviews/{name}/<br/>round-N.md, final.md, final.package.md"]
         research[".openspec-powers/research/{name}.md<br/>prior-art note and its summary"]
         state[".openspec-powers/state.json<br/>current change and path"]
         approvals[".openspec-powers/approvals/{name}.md<br/>sha256 of design.md and specs"]
     end
     agent -->|"writes documents"| change
-    helper -->|"records test runs"| change
-    helper -->|"writes state and approvals,<br/>creates review and research files"| personal
+    agent -->|"writes evidence"| verification
+    helper -->|"records test runs"| verification
+    helper -->|"writes state and approvals,<br/>creates review, research<br/>and verification files"| personal
     reviewer -->|"write findings"| reviews
     researcher -->|"writes its note"| research
     hook -.->|"reads"| state

@@ -145,6 +145,21 @@ class PersonalStateTest(unittest.TestCase):
             result = git(root, "-c", "core.excludesFile=/dev/null", "check-ignore", "-q", path)
             self.assertEqual(result.returncode, 0, path)
 
+    def test_verification_md_excluded(self):
+        root, _ = self.git_project()
+        self.assertEqual(ensure_git_exclude(root), "added")
+        for path in (
+            "openspec/changes/add-cache/verification.md",
+            "openspec/changes/archive/2026-12-17-add-cache/verification.md",
+            "services/api/openspec/changes/add-cache/verification.md",
+        ):
+            result = git(root, "-c", "core.excludesFile=/dev/null", "check-ignore", "-q", path)
+            self.assertEqual(result.returncode, 0, path)
+        # Only the change's verification.md: the other change files stay shared.
+        for path in ("openspec/changes/add-cache/design.md", "docs/verification.md"):
+            result = git(root, "-c", "core.excludesFile=/dev/null", "check-ignore", "-q", path)
+            self.assertEqual(result.returncode, 1, path)
+
     def test_approve_outside_changes_dir_exits_2(self):
         loose = self.tmp / "app" / "notes"
         loose.mkdir(parents=True)

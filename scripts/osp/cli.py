@@ -41,7 +41,7 @@ def _root(arg: Optional[str]) -> Optional[Path]:
 def _exclude(root: Path) -> None:
     if ensure_git_exclude(root) == "failed":
         print(
-            "warning: could not update the git exclude file; .openspec-powers/ may show up in git status",
+            "warning: could not update the git exclude file; .openspec-powers/ and verification.md may show up in git status",
             file=sys.stderr,
         )
 
@@ -319,7 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root")
     p.set_defaults(func=cmd_clear_current)
 
-    p = sub.add_parser("exclude-state", help="exclude .openspec-powers/ through .git/info/exclude")
+    p = sub.add_parser("exclude-state", help="exclude .openspec-powers/ and verification.md through .git/info/exclude")
     p.add_argument("--root")
     p.set_defaults(func=cmd_exclude_state)
 
